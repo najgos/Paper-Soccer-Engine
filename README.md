@@ -1,5 +1,7 @@
 # Paper Soccer Engine (PilkaAI)
 
+[![CI](https://github.com/najgos/Paper-Soccer-Engine/actions/workflows/ci.yml/badge.svg)](https://github.com/najgos/Paper-Soccer-Engine/actions/workflows/ci.yml)
+
 Silnik do gry w piłkarzyki na kartce (paper soccer) w zasadach jak na Kurniku, uczony od zera
 metodą AlphaZero: sieć neuronowa + przeszukiwanie drzewa Monte Carlo (MCTS), gra sama ze sobą.
 
