@@ -1,0 +1,294 @@
+"""Testy „cichych błędów”: takich, przez które trening działa, ale sieć uczy się gorzej.
+
+Sprawdzają odbicia planszy (gracz #2 i lustro lewo-prawo), znak wyniku w MCTS
+przy odbiciu (ten sam gracz rusza dalej), zapis i odczyt partii, bufor i zapis sieci.
+"""
+
+import os
+import random
+import tempfile
+import unittest
+from unittest import mock
+
+import numpy as np
+
+from pilka import config
+from pilka.baseline import heuristic_evaluator
+from pilka.encoding import (
+    FLIP_H_ARR,
+    MIRROR_PLANES,
+    actual_to_canonical,
+    canonical_to_actual,
+    encode,
+)
+from pilka.game import FLIP_H, FLIP_V, NEIGHBOR, P1, P2, H, State, W, xy
+from pilka.mcts import Node, Tree, backup, expand, run_search, select
+
+
+def random_states(n, seed=1, max_steps=200):
+    """Losowe pozycje w trakcie partii (z listą kroków, które do nich prowadzą)."""
+    rng = random.Random(seed)
+    out = []
+    while len(out) < n:
+        s = State()
+        dirs = []
+        stop = rng.randint(1, max_steps)
+        while s.winner is None and len(dirs) < stop:
+            d = rng.choice(s.legal_moves())
+            s.play(d)
+            dirs.append(d)
+        if s.winner is None:
+            out.append((s, dirs))
+    return out
+
+
+def play(dirs):
+    s = State()
+    for d in dirs:
+        s.play(d)
+    return s
+
+
+def edges(state):
+    """Zbiór narysowanych odcinków (punkt, kierunek) w rzeczywistej orientacji."""
+    return {(p, d) for p in range(W * H) for d in range(8) if state.used[p] >> d & 1}
+
+
+class TestEncodingSymmetry(unittest.TestCase):
+    def test_p2_planes_are_flipped_top_bottom(self):
+        """Dla gracza #2 kreska z (x, y) w kierunku d leży w (x, H-1-y) w kierunku FLIP_V[d]."""
+        checked = 0
+        for s, _ in random_states(60, seed=2):
+            if s.to_play != P2:
+                continue
+            planes = encode(s)
+            for p, d in edges(s):
+                x, y = xy(p)
+                self.assertEqual(planes[FLIP_V[d], H - 1 - y, x], 1)
+            self.assertEqual(int(planes[0:8].sum()), len(edges(s)))
+            bx, by = xy(s.ball)
+            self.assertEqual(planes[8, H - 1 - by, bx], 1)
+            checked += 1
+        self.assertGreater(checked, 10)
+
+    def test_p1_planes_are_not_flipped(self):
+        for s, _ in random_states(40, seed=3):
+            if s.to_play != P1:
+                continue
+            planes = encode(s)
+            for p, d in edges(s):
+                x, y = xy(p)
+                self.assertEqual(planes[d, y, x], 1)
+
+    def test_policy_flip_for_p2(self):
+        north, south = 0, 4
+        onehot = np.eye(8, dtype=np.float32)
+        np.testing.assert_array_equal(canonical_to_actual(onehot[north], P2), onehot[south])
+        np.testing.assert_array_equal(canonical_to_actual(onehot[north], P1), onehot[north])
+        pol = np.random.default_rng(0).random(8).astype(np.float32)
+        for tp in (P1, P2):
+            np.testing.assert_array_equal(canonical_to_actual(actual_to_canonical(pol, tp), tp), pol)
+
+    def test_mirror_matches_mirrored_game(self):
+        """Lustro w treningu (MIRROR_PLANES + odwrócenie kolumn) = ta sama partia zagrana lustrzanie."""
+        for s, dirs in random_states(40, seed=4):
+            mirrored_state = play([FLIP_H[d] for d in dirs])
+            got = encode(s)[MIRROR_PLANES][:, :, ::-1]
+            np.testing.assert_array_equal(got, encode(mirrored_state))
+
+    def test_mirror_of_policy_targets(self):
+        """Rozkład ruchów po odbiciu lustrzanym wskazuje lustrzane kierunki legalnych ruchów."""
+        for s, dirs in random_states(40, seed=5):
+            m = play([FLIP_H[d] for d in dirs])
+            pol = np.zeros(8, np.float32)
+            pol[list(s.legal_moves())] = 1.0
+            mirrored_pol = pol[FLIP_H_ARR]
+            legal_m = np.zeros(8, np.float32)
+            legal_m[list(m.legal_moves())] = 1.0
+            np.testing.assert_array_equal(mirrored_pol, legal_m)
+
+
+def find_bounce(seed=6):
+    """Pozycja, w której krok d kończy się odbiciem (ten sam gracz rusza dalej)."""
+    for s, _ in random_states(200, seed=seed):
+        for d in s.legal_moves():
+            t = s.copy()
+            t.play(d)
+            if t.winner is None and t.to_play == s.to_play:
+                return s, d
+    raise AssertionError("nie znaleziono odbicia")
+
+
+class TestMctsSigns(unittest.TestCase):
+    def test_backup_keeps_sign_on_bounce(self):
+        s, d = find_bounce()
+        a = Node(s)
+        t = s.copy()
+        t.play(d)
+        b = Node(t)  # ten sam gracz na ruchu co w a
+        self.assertEqual(a.to_play, b.to_play)
+        a.N[0] = b.N[0] = 1  # jak po select (z wirtualną przegraną)
+        a.W[0] = b.W[0] = -1.0
+        z_p1 = 1.0 if a.to_play == P1 else -1.0  # wygrywa gracz na ruchu
+        backup([(a, 0), (b, 0)], z_p1)
+        self.assertAlmostEqual(a.W[0], 1.0)
+        self.assertAlmostEqual(b.W[0], 1.0)
+
+    def test_backup_flips_sign_between_players(self):
+        s = State()
+        a = Node(s)
+        t = s.copy()
+        t.play(s.legal_moves()[0])
+        b = Node(t)
+        self.assertNotEqual(a.to_play, b.to_play)
+        a.N[0] = b.N[0] = 1
+        a.W[0] = b.W[0] = -1.0
+        backup([(a, 0), (b, 0)], 1.0)  # wygrywa #1
+        self.assertAlmostEqual(a.W[0], 1.0 if a.to_play == P1 else -1.0)
+        self.assertAlmostEqual(b.W[0], 1.0 if b.to_play == P1 else -1.0)
+
+    def test_select_removes_virtual_loss_after_backup(self):
+        tree = Tree(State())
+        expand(tree.root, np.full(8, 1 / 8), 0.0)
+        path, _leaf = select(tree.root, 1.5, 0.2)
+        backup(path, 0.0)
+        self.assertAlmostEqual(sum(tree.root.W), 0.0)
+        self.assertEqual(tree.root.n, 1)
+
+    def test_finds_win_through_bounce(self):
+        """MCTS znajduje gola, do którego trzeba dojść przez odbicie (dwa kroki tego samego gracza)."""
+        rng = random.Random(7)
+        found = 0
+        for s, _ in random_states(3000, seed=8, max_steps=400):
+            mover = s.to_play
+            direct = False
+            winning_first = set()
+            for d in s.legal_moves():
+                t = s.copy()
+                t.play(d)
+                if t.winner == mover:
+                    direct = True
+                    break
+                if t.winner is None and t.to_play == mover:
+                    for d2 in t.legal_moves():
+                        u = t.copy()
+                        u.play(d2)
+                        if u.winner == mover:
+                            winning_first.add(d)
+            if direct or not winning_first:
+                continue
+            tree = Tree(s)
+            tree.target = 800
+            run_search([tree], {"cur": heuristic_evaluator})
+            best = tree.choose(0.0, rng)
+            self.assertIn(best, winning_first, f"pozycja {s.steps} kroków, wybrano {best}")
+            found += 1
+            if found >= 5:
+                break
+        self.assertGreater(found, 0, "brak pozycji testowych")
+
+
+class TestStorage(unittest.TestCase):
+    def test_roundtrip_positions_targets_and_results(self):
+        from pilka import storage
+
+        with tempfile.TemporaryDirectory() as tmp:
+            games_dir = os.path.join(tmp, "games")
+            os.makedirs(games_dir)
+            with (
+                mock.patch.object(config, "GAMES_DIR", games_dir),
+                mock.patch.object(config, "ensure_dirs", lambda: None),
+            ):
+                rng = random.Random(9)
+                s = State()
+                dirs, steps, pis, movers, planes = [], [], [], [], []
+                while s.winner is None:
+                    legal = s.legal_moves()
+                    if len(legal) > 1:
+                        pi = np.zeros(8, np.float32)
+                        w = np.array([rng.random() for _ in legal], np.float32)
+                        pi[list(legal)] = w / w.sum()
+                        steps.append(len(dirs))
+                        pis.append(pi)
+                        movers.append(s.to_play)
+                        planes.append(encode(s))
+                    d = rng.choice(legal)
+                    s.play(d)
+                    dirs.append(d)
+                log = storage.GameLog()
+                log.append(3, dirs, s.winner, s.reason, steps, pis)
+                log.close()
+                recs = list(storage.iter_games_newest_first())
+                self.assertEqual(len(recs), 1)
+                self.assertEqual(recs[0]["v"], 3)
+                got_planes, got_pis, got_zs = storage.samples_from_record(recs[0])
+        np.testing.assert_array_equal(got_planes, np.stack(planes))
+        np.testing.assert_allclose(got_pis, np.stack(pis), atol=2 / 255)
+        expected_z = [1.0 if m == s.winner else -1.0 for m in movers]
+        np.testing.assert_array_equal(got_zs, expected_z)
+
+
+class TestReplayBuffer(unittest.TestCase):
+    def setUp(self):
+        from pilka.server import ReplayBuffer
+
+        self.ReplayBuffer = ReplayBuffer
+
+    def _fake(self, n, start=0):
+        planes = np.zeros((n, 11, H, W), np.uint8)
+        pis = np.full((n, 8), 1 / 8, np.float32)
+        zs = np.arange(start, start + n, dtype=np.float32)  # numer pozycji zamiast wyniku
+        return planes, pis, zs
+
+    def test_value_fraction(self):
+        np.random.seed(0)
+        buf = self.ReplayBuffer(20000, 0.25)
+        buf.add(*self._fake(20000))
+        self.assertAlmostEqual(float(buf.vmask[: buf.size].mean()), 0.25, delta=0.02)
+
+    def test_keeps_newest_when_full(self):
+        buf = self.ReplayBuffer(100, 1.0)
+        buf.add(*self._fake(250))
+        self.assertEqual(buf.size, 100)
+        self.assertEqual(sorted(buf.zs.tolist()), list(range(150, 250)))
+        p, pi, _z, vm = buf.sample(32)
+        self.assertEqual(p.shape, (32, 11, H, W))
+        self.assertEqual(pi.shape, (32, 8))
+        self.assertTrue(np.all(vm == 1.0))
+
+
+class TestModelFile(unittest.TestCase):
+    def test_save_load_gives_same_outputs(self):
+        import torch
+
+        from pilka.model import PilkaNet, load_model_file, predict_planes, save_model_file
+
+        torch.manual_seed(0)
+        dev = torch.device("cpu")
+        model = PilkaNet(16, 1).eval()
+        planes = np.stack([encode(s) for s, _ in random_states(8, seed=10)])
+        p1, v1 = predict_planes(model, planes, dev)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "net.pt")
+            save_model_file(model, path, {"version": 5})
+            loaded, data = load_model_file(path, dev)
+        p2, v2 = predict_planes(loaded, planes, dev)
+        np.testing.assert_allclose(p1, p2, atol=1e-6)
+        np.testing.assert_allclose(v1, v2, atol=1e-6)
+        self.assertEqual(data["version"], 5)
+        np.testing.assert_allclose(p1.sum(1), 1.0, atol=1e-5)
+        self.assertTrue(np.all(np.abs(v1) <= 1.0))
+
+
+class TestGeometry(unittest.TestCase):
+    def test_board_is_left_right_symmetric(self):
+        for p in range(W * H):
+            x, y = xy(p)
+            q = (W - 1 - x) + y * W
+            for d in range(8):
+                a, b = NEIGHBOR[p][d], NEIGHBOR[q][FLIP_H[d]]
+                self.assertEqual(a is None or a < 0, b is None or b < 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

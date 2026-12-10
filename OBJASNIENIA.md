@@ -157,9 +157,34 @@ D:\PilkaAI
 │  ├─ storage.py     zapis partii na dysk
 │  ├─ config.py      ustawienia i ścieżki
 │  └─ gui\           okienko (PySide6): app, board, tab_training, tab_analysis, tab_play
-├─ tests\test_game.py
+├─ tests\           testy (zob. „Testy i CI”)
+├─ .github\workflows\ci.yml   CI na GitHubie
+├─ pyproject.toml, .pre-commit-config.yaml, requirements-dev.txt   ruff i pre-commit
 ├─ data\             checkpoint, wersje sieci, partie, ustawienia (tworzone automatycznie)
 └─ .venv\            środowisko Pythona z PyTorch
 ```
 
 Zacząć od nowa: zamknij program i usuń folder `data`.
+
+## Testy i CI
+
+Projekt jest w repozytorium git (folder `data` i `.venv` są pominięte). Trzy warstwy sprawdzeń:
+
+| Co | Plik | Czas | Co łapie |
+|---|---|---|---|
+| Ruff | `pyproject.toml` | < 1 s | literówki w nazwach, nieużywany kod, styl (czyta kod, nie uruchamia) |
+| Testy jednostkowe | `tests\test_game.py`, `tests\test_core.py` | kilka s | zasady gry i „ciche błędy”: odbicia planszy, znak wyniku w MCTS przy odbiciu, zapis partii, bufor, zapis sieci |
+| Testy dymne | `tests\smoke_training.py`, `tests\smoke_gui.py` | ok. 2,5 min | czy cały trening (od zera i po wznowieniu) i okno w ogóle działają |
+
+Uruchamianie ręczne (testy dymne używają folderu tymczasowego, nie dotykają `data`):
+
+```
+.venv\Scripts\ruff check .
+.venv\Scripts\python -m unittest discover -s tests -p "test_*.py"
+.venv\Scripts\python tests\smoke_training.py
+.venv\Scripts\python tests\smoke_gui.py
+```
+
+Przed każdym commitem pre-commit sam uruchamia ruff i testy jednostkowe.
+Na GitHubie (`.github/workflows/ci.yml`) przy każdym wysłaniu zmian: ruff na Linuksie,
+potem testy jednostkowe i oba testy dymne na Windowsie (PyTorch w wersji na procesor).

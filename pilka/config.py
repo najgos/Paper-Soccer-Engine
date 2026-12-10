@@ -28,8 +28,8 @@ DEFAULTS = {
     "lr": 1e-3,
     "weight_decay": 0.05,  # kara za duże wagi (AdamW): chroni przed przeuczeniem
     "value_weight": 0.5,  # waga błędu oceny w nauce (mniej = mniejsze wkuwanie wyników partii)
-    "value_fraction": 0.25,  # na jakiej części pozycji z partii uczyć ocenę (sposób z AlphaGo)
-    "buffer_size": 200_000,  # ile ostatnich pozycji pamiętamy do nauki
+    "value_fraction": 0.1,  # na jakiej części pozycji z partii uczyć ocenę (sposób z AlphaGo)
+    "buffer_size": 400_000,  # ile ostatnich pozycji pamiętamy do nauki
     "min_buffer": 5_000,  # od ilu pozycji zaczynamy uczyć
     "train_ratio": 6.0,  # ile razy (średnio) każda pozycja trafia do nauki
     # --- zapisy i ocena ---
