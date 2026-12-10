@@ -41,8 +41,8 @@ def get_evaluator(key):
     """Zwraca funkcję oceniającą dla danego silnika (sieci ładowane raz i trzymane w pamięci)."""
     if key == BASELINE:
         return heuristic_evaluator
-    import torch  # import tutaj: prosty silnik nie potrzebuje torch
     from .model import NetEvaluator, load_model_file, pick_device
+
     path = config.CHECKPOINT if key == LATEST else version_path(key)
     mtime = os.path.getmtime(path)
     with _cache_lock:
@@ -66,8 +66,8 @@ class Engine:
     def sync(self, dirs):
         """Ustawia drzewo na pozycję po krokach `dirs`, wykorzystując wcześniejsze obliczenia."""
         dirs = list(dirs)
-        if self.tree is not None and dirs[:len(self.tree_dirs)] == self.tree_dirs:
-            for d in dirs[len(self.tree_dirs):]:
+        if self.tree is not None and dirs[: len(self.tree_dirs)] == self.tree_dirs:
+            for d in dirs[len(self.tree_dirs) :]:
                 self.tree.advance(d)
         else:
             state, _ = replay(dirs)
@@ -96,8 +96,9 @@ class Engine:
                 progress(self.info(tree.root.n - start_n, now - start))
             return (now - start >= max_time) or (stop_event is not None and stop_event.is_set())
 
-        run_search([tree], {"e": self.evaluator}, c_puct=self.c_puct, leaves_per_tree=leaves,
-                   should_stop=should_stop)
+        run_search(
+            [tree], {"e": self.evaluator}, c_puct=self.c_puct, leaves_per_tree=leaves, should_stop=should_stop
+        )
         return self.info(tree.root.n - start_n, time.perf_counter() - start)
 
     def info(self, sims, elapsed):
@@ -107,7 +108,7 @@ class Engine:
             "sims": sims,
             "total": r.n,
             "nps": sims / elapsed if elapsed > 0 else 0.0,
-            "value": r.q_value(),              # dla gracza na ruchu, -1..1
+            "value": r.q_value(),  # dla gracza na ruchu, -1..1
             "to_play": r.to_play,
             "stats": tree.stats() if r.expanded else [],
             "pv": tree.pv(),

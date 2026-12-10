@@ -4,20 +4,32 @@ import os
 
 import pyqtgraph as pg
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QGridLayout, QPushButton, QLabel,
-                               QSpinBox, QGroupBox, QSlider, QSplitter, QMessageBox, QFormLayout)
+from PySide6.QtWidgets import (
+    QFormLayout,
+    QGridLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QSlider,
+    QSpinBox,
+    QSplitter,
+    QVBoxLayout,
+    QWidget,
+)
 
 from .. import config
 from ..engine import win_percent
 from ..training import TrainingManager
-from .board import BoardWidget, player_name, REASONS
+from .board import BoardWidget, player_name
 
 pg.setConfigOptions(antialias=True, background="w", foreground="k")
 
-TRAIN = "#1565c0"       # błąd w nauce
-FRESH = "#e65100"       # błąd na nowych partiach (wygładzony)
-FRESH_RAW = "#ffcc80"   # błąd na nowych partiach (surowy)
-SMOOTH_POINTS = 15      # punkty historii co 50 kroków -> średnia z ok. 750 kroków
+TRAIN = "#1565c0"  # błąd w nauce
+FRESH = "#e65100"  # błąd na nowych partiach (wygładzony)
+FRESH_RAW = "#ffcc80"  # błąd na nowych partiach (surowy)
+SMOOTH_POINTS = 15  # punkty historii co 50 kroków -> średnia z ok. 750 kroków
 
 
 def moving_average(ys, k):
@@ -83,17 +95,19 @@ class SlowWatcher:
             return
         if self.shown < len(self.known):
             self.shown += 1
-            self.board.set_position(self.known[:self.shown])
+            self.board.set_position(self.known[: self.shown])
         elif self.final is not None:
             self.pause_after_end += 1
-            if self.pause_after_end > 4:   # chwila na zobaczenie wyniku, potem następna partia
+            if self.pause_after_end > 4:  # chwila na zobaczenie wyniku, potem następna partia
                 self.pause_after_end = 0
                 game, dirs = latest.get(self.wid, (None, []))
                 self.game, self.known, self.final, self.shown = game, list(dirs), None, 0
                 self.board.set_position([])
         lag = len(self.known) - self.shown
-        self.info.setText(f"Proces {self.wid + 1}, partia {self.game + 1 if self.game is not None else '-'} — "
-                          f"krok {self.shown}" + (f" (opóźnienie {lag} kroków)" if lag > 0 else " (na żywo)"))
+        self.info.setText(
+            f"Proces {self.wid + 1}, partia {self.game + 1 if self.game is not None else '-'} — "
+            f"krok {self.shown}" + (f" (opóźnienie {lag} kroków)" if lag > 0 else " (na żywo)")
+        )
 
 
 class TrainingTab(QWidget):
@@ -101,7 +115,7 @@ class TrainingTab(QWidget):
         super().__init__(parent)
         self.manager = TrainingManager()
         self.settings = config.load_settings()
-        self.latest = {}       # wid -> (nr partii, kroki)
+        self.latest = {}  # wid -> (nr partii, kroki)
         self.boards = []
 
         # --- pasek sterowania ---
@@ -129,13 +143,21 @@ class TrainingTab(QWidget):
         stats_box = QGroupBox("Postęp")
         form = QFormLayout(stats_box)
         self.stat_labels = {}
-        for key, label in (("version", "Wersja sieci"), ("train_time", "Czas treningu"),
-                           ("games", "Partie rozegrane"), ("positions", "Pozycje do nauki"),
-                           ("steps", "Kroki uczenia"), ("buffer", "Bufor"), ("gph", "Partie na godzinę"),
-                           ("nps", "Oceny sieci na sekundę"),
-                           ("loss", "Błąd w nauce (polityka / ocena)"),
-                           ("fresh", "Błąd na nowych partiach"), ("next", "Następna wersja za"),
-                           ("elo", "Siła (Elo)"), ("base", "Wynik z prostym silnikiem")):
+        for key, label in (
+            ("version", "Wersja sieci"),
+            ("train_time", "Czas treningu"),
+            ("games", "Partie rozegrane"),
+            ("positions", "Pozycje do nauki"),
+            ("steps", "Kroki uczenia"),
+            ("buffer", "Bufor"),
+            ("gph", "Partie na godzinę"),
+            ("nps", "Oceny sieci na sekundę"),
+            ("loss", "Błąd w nauce (polityka / ocena)"),
+            ("fresh", "Błąd na nowych partiach"),
+            ("next", "Następna wersja za"),
+            ("elo", "Siła (Elo)"),
+            ("base", "Wynik z prostym silnikiem"),
+        ):
             l = QLabel("—")
             self.stat_labels[key] = l
             form.addRow(label + ":", l)
@@ -178,21 +200,28 @@ class TrainingTab(QWidget):
         self.curves_loss = {}
         for key, p in (("p", self.plot_pol), ("v", self.plot_val)):
             self.curves_loss[key] = (
-                p.plot(pen=pg.mkPen(FRESH_RAW, width=1)),      # nowe partie, surowe (skaczą)
-                p.plot(pen=pg.mkPen(FRESH, width=2.5)),        # nowe partie, średnia krocząca
-                p.plot(pen=pg.mkPen(TRAIN, width=2)),          # w nauce
+                p.plot(pen=pg.mkPen(FRESH_RAW, width=1)),  # nowe partie, surowe (skaczą)
+                p.plot(pen=pg.mkPen(FRESH, width=2.5)),  # nowe partie, średnia krocząca
+                p.plot(pen=pg.mkPen(TRAIN, width=2)),  # w nauce
             )
         # 1.0 = błąd sieci, która zawsze mówi „50/50” — ocena powyżej tej linii bardziej szkodzi niż pomaga
-        guess = pg.InfiniteLine(pos=1.0, angle=0, pen=pg.mkPen("#757575", width=1, style=Qt.DashLine),
-                                label="50/50", labelOpts={"position": 0.03, "color": "#616161"})
+        guess = pg.InfiniteLine(
+            pos=1.0,
+            angle=0,
+            pen=pg.mkPen("#757575", width=1, style=Qt.DashLine),
+            label="50/50",
+            labelOpts={"position": 0.03, "color": "#616161"},
+        )
         self.plot_val.addItem(guess)
         self.plot_elo = self._plot("Siła (Elo)", "wersja")
-        self.curve_elo = self.plot_elo.plot(pen=pg.mkPen("#2e7d32", width=2), symbol="o", symbolSize=6,
-                                            symbolBrush="#2e7d32")
+        self.curve_elo = self.plot_elo.plot(
+            pen=pg.mkPen("#2e7d32", width=2), symbol="o", symbolSize=6, symbolBrush="#2e7d32"
+        )
         self.plot_base = self._plot("Wynik z prostym silnikiem (%)", "wersja")
         self.plot_base.setYRange(0, 100)
-        self.curve_base = self.plot_base.plot(pen=pg.mkPen("#6a1b9a", width=2), symbol="o", symbolSize=6,
-                                              symbolBrush="#6a1b9a")
+        self.curve_base = self.plot_base.plot(
+            pen=pg.mkPen("#6a1b9a", width=2), symbol="o", symbolSize=6, symbolBrush="#6a1b9a"
+        )
         self.plot_gph = self._plot("Partie na godzinę", "godziny treningu")
         self.curve_gph = self.plot_gph.plot(pen=pg.mkPen("#00838f", width=2))
         charts = QWidget()
@@ -246,8 +275,10 @@ class TrainingTab(QWidget):
     @staticmethod
     def _loss_title(name):
         """Tytuł wykresu błędu z legendą kolorów (błąd = im niżej, tym lepiej)."""
-        return (f"{name}: <span style='color:{TRAIN}'>━ nauka</span>&nbsp;&nbsp;"
-                f"<span style='color:{FRESH}'>━ nowe partie</span>")
+        return (
+            f"{name}: <span style='color:{TRAIN}'>━ nauka</span>&nbsp;&nbsp;"
+            f"<span style='color:{FRESH}'>━ nowe partie</span>"
+        )
 
     def _speed_changed(self):
         # 1 -> 2 s na krok, 20 -> 0,05 s na krok
@@ -267,7 +298,7 @@ class TrainingTab(QWidget):
             self.boards.append(b)
 
     def _select_watch(self, wid):
-        for i, b in enumerate(self.boards):
+        for b in self.boards:
             b.set_banner("")
         self.watcher.select(wid, self.latest)
 
@@ -314,7 +345,7 @@ class TrainingTab(QWidget):
         latest_msg = {}
         for m in live:
             if m[0] == "live":
-                _, wid, game, dirs, pol, q, to_play, n = m
+                _, wid, game, dirs, pol, q, to_play, _n = m
                 self.latest[wid] = (game, dirs)
                 latest_msg[wid] = m
                 self.watcher.on_live(wid, game, dirs)
@@ -328,12 +359,14 @@ class TrainingTab(QWidget):
         for wid, m in latest_msg.items():
             if wid >= len(self.boards):
                 continue
-            _, _, game, dirs, pol, q, to_play, n = m
+            _, _, game, dirs, pol, q, to_play, _n = m
             b = self.boards[wid]
             b.set_position(dirs)
             b.set_overlay({d: w for d, w in enumerate(pol) if w > 0})
-            b.set_caption(f"Proces {wid + 1} · partia {game + 1} · krok {len(dirs)} · "
-                          f"{player_name(to_play)}: {win_percent(q):.0f}%")
+            b.set_caption(
+                f"Proces {wid + 1} · partia {game + 1} · krok {len(dirs)} · "
+                f"{player_name(to_play)}: {win_percent(q):.0f}%"
+            )
         if was_running and not self.manager.running:
             self._on_stopped()
 
@@ -384,13 +417,24 @@ class TrainingTab(QWidget):
             return
         try:
             import torch
+
             data = torch.load(config.CHECKPOINT, map_location="cpu", weights_only=False)
             st = data["stats"]
             self._show_history(st["hist"])
-            self._show_stats({"version": st["version"], "train_time": st["train_time"], "games": st["games"],
-                              "positions": st["positions"], "steps": st["steps"], "buffer": 0, "gph": 0,
-                              "loss_p": None, "loss_v": None,
-                              "next_version_in": max(0.0, self.settings["version_minutes"] * 60 - st["version_time"])})
+            self._show_stats(
+                {
+                    "version": st["version"],
+                    "train_time": st["train_time"],
+                    "games": st["games"],
+                    "positions": st["positions"],
+                    "steps": st["steps"],
+                    "buffer": 0,
+                    "gph": 0,
+                    "loss_p": None,
+                    "loss_v": None,
+                    "next_version_in": max(0.0, self.settings["version_minutes"] * 60 - st["version_time"]),
+                }
+            )
             self.stat_labels["buffer"].setText("— (wczyta się przy starcie)")
         except Exception:
             pass

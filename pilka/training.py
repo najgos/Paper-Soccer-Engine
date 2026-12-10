@@ -24,7 +24,7 @@ class TrainingManager:
         config.ensure_dirs()
         ctx = mp.get_context("spawn")
         n_workers = int(settings["workers"])
-        n_clients = n_workers + 1                      # + proces meczów kontrolnych
+        n_clients = n_workers + 1  # + proces meczów kontrolnych
         self.stop_ev = ctx.Event()
         self.req_q = ctx.Queue()
         self.resp_qs = [ctx.Queue() for _ in range(n_clients)]
@@ -33,23 +33,50 @@ class TrainingManager:
         self.live_q = ctx.Queue(maxsize=500)
         self.eval_q = ctx.Queue()
 
-        from .server import server_main
-        from .selfplay import worker_main
         from .evalproc import eval_main
-        self.server = ctx.Process(target=server_main, name="pilka-server",
-                                  args=(settings, self.req_q, self.resp_qs, self.game_q, self.stat_q,
-                                        self.eval_q, self.stop_ev, n_clients), daemon=True)
+        from .selfplay import worker_main
+        from .server import server_main
+
+        self.server = ctx.Process(
+            target=server_main,
+            name="pilka-server",
+            args=(
+                settings,
+                self.req_q,
+                self.resp_qs,
+                self.game_q,
+                self.stat_q,
+                self.eval_q,
+                self.stop_ev,
+                n_clients,
+            ),
+            daemon=True,
+        )
         self.server.start()
         self.procs = [self.server]
         for wid in range(n_workers):
-            p = ctx.Process(target=worker_main, name=f"pilka-worker-{wid}",
-                            args=(wid, settings, self.req_q, self.resp_qs[wid], self.game_q,
-                                  self.live_q, self.stop_ev), daemon=True)
+            p = ctx.Process(
+                target=worker_main,
+                name=f"pilka-worker-{wid}",
+                args=(wid, settings, self.req_q, self.resp_qs[wid], self.game_q, self.live_q, self.stop_ev),
+                daemon=True,
+            )
             p.start()
             self.procs.append(p)
-        p = ctx.Process(target=eval_main, name="pilka-eval",
-                        args=(n_workers, settings, self.req_q, self.resp_qs[n_workers], self.game_q,
-                              self.eval_q, self.stop_ev), daemon=True)
+        p = ctx.Process(
+            target=eval_main,
+            name="pilka-eval",
+            args=(
+                n_workers,
+                settings,
+                self.req_q,
+                self.resp_qs[n_workers],
+                self.game_q,
+                self.eval_q,
+                self.stop_ev,
+            ),
+            daemon=True,
+        )
         p.start()
         self.procs.append(p)
         self.running = True
@@ -102,6 +129,7 @@ class TrainingManager:
 
 def _cli():
     import argparse
+
     ap = argparse.ArgumentParser(description="Trening PilkaAI bez okienka")
     ap.add_argument("--minutes", type=float, default=60.0)
     ap.add_argument("--set", nargs="*", default=[], help="np. workers=2 sims=50")
@@ -125,8 +153,14 @@ def _cli():
                     print(s["text"], flush=True)
                 elif s["type"] == "stats" and time.time() - last_print > 10:
                     last_print = time.time()
-                    print({k: (round(v, 4) if isinstance(v, float) else v) for k, v in s.items() if k != "type"},
-                          flush=True)
+                    print(
+                        {
+                            k: (round(v, 4) if isinstance(v, float) else v)
+                            for k, v in s.items()
+                            if k != "type"
+                        },
+                        flush=True,
+                    )
             time.sleep(0.2)
     except KeyboardInterrupt:
         print("Ctrl+C — zatrzymuję i zapisuję…", flush=True)

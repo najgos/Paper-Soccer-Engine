@@ -14,7 +14,7 @@ Warstwy (11 x 13 x 9):
 
 import numpy as np
 
-from .game import H, W, NPOINTS, VALID_POINTS, FLIP_V, FLIP_H, P2
+from .game import FLIP_H, FLIP_V, P2, VALID_POINTS, H, W
 
 N_PLANES = 11
 _VALID = np.frombuffer(VALID_POINTS, np.uint8).reshape(H, W)

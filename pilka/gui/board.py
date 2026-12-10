@@ -1,10 +1,10 @@
 """Widżet planszy: rysuje boisko w stylu Kurnika, ruchy graczy, piłkę i podpowiedzi silnika."""
 
-from PySide6.QtCore import Qt, QPointF, Signal, QRectF
-from PySide6.QtGui import QPainter, QPen, QColor, QFont, QBrush, QPainterPath
-from PySide6.QtWidgets import QWidget, QSizePolicy
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import QSizePolicy, QWidget
 
-from ..game import (W, H, NEIGHBOR, BORDER_EDGES, xy, replay, P1, P2, State)
+from ..game import BORDER_EDGES, NEIGHBOR, P1, P2, H, State, W, replay, xy
 
 GREEN = QColor(47, 127, 71)
 DOT = QColor(255, 255, 255, 80)
@@ -21,8 +21,8 @@ def player_name(p):
 
 
 class BoardWidget(QWidget):
-    moveClicked = Signal(int)      # kliknięty dozwolony kierunek
-    clicked = Signal()             # kliknięcie w planszę (np. wybór do podglądu)
+    moveClicked = Signal(int)  # kliknięty dozwolony kierunek
+    clicked = Signal()  # kliknięcie w planszę (np. wybór do podglądu)
 
     def __init__(self, interactive=False, compact=False, parent=None):
         super().__init__(parent)
@@ -32,8 +32,8 @@ class BoardWidget(QWidget):
         self.dirs = []
         self.state = State()
         self.segments = []
-        self.arrows = {}          # kierunek -> waga 0..1
-        self.pv = []              # kroki najlepszego ruchu do narysowania
+        self.arrows = {}  # kierunek -> waga 0..1
+        self.pv = []  # kroki najlepszego ruchu do narysowania
         self.caption = ""
         self.banner = ""
         self.hover = None
@@ -152,7 +152,7 @@ class BoardWidget(QWidget):
         if self.accept_input and not self.state.over:
             for d in self.state.legal_moves():
                 q = self._pt(NEIGHBOR[self.state.ball][d], g)
-                hl = (self.hover == d)
+                hl = self.hover == d
                 qp.setPen(QPen(QColor(255, 255, 255, 230 if hl else 150), 2))
                 qp.setBrush(QColor(255, 255, 255, 120) if hl else Qt.NoBrush)
                 qp.drawEllipse(q, cell * 0.16, cell * 0.16)
@@ -198,10 +198,8 @@ class BoardWidget(QWidget):
         cell, x0, y0 = self._geom()
         fx, fy = (pos.x() - x0) / cell, (pos.y() - y0) / cell
         gx, gy = round(fx), round(fy)
-        if (fx - gx) ** 2 + (fy - gy) ** 2 > 0.4 ** 2:
+        if (fx - gx) ** 2 + (fy - gy) ** 2 > 0.4**2:
             return None
-        bx, by = xy(self.state.ball)
-        dx, dy = gx - bx, gy - by
         for d in self.state.legal_moves():
             q = NEIGHBOR[self.state.ball][d]
             if xy(q) == (gx, gy):

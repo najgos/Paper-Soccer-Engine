@@ -23,8 +23,19 @@ VIRTUAL_LOSS = 1.0
 
 
 class Node:
-    __slots__ = ("state", "to_play", "terminal", "legal", "P", "N", "W",
-                 "children", "n", "v", "expanded")
+    __slots__ = (
+        "N",
+        "P",
+        "W",
+        "children",
+        "expanded",
+        "legal",
+        "n",
+        "state",
+        "terminal",
+        "to_play",
+        "v",
+    )
 
     def __init__(self, state):
         self.state = state
@@ -36,8 +47,8 @@ class Node:
         self.N = [0] * k
         self.W = [0.0] * k
         self.children = [None] * k
-        self.n = 0            # suma odwiedzin dzieci
-        self.v = 0.0          # ocena sieci dla gracza na ruchu w tym węźle
+        self.n = 0  # suma odwiedzin dzieci
+        self.v = 0.0  # ocena sieci dla gracza na ruchu w tym węźle
         self.expanded = False
 
     def terminal_z(self):
@@ -66,7 +77,7 @@ def add_dirichlet_noise(node, alpha, eps, rng=random):
         return
     g = [rng.gammavariate(alpha, 1.0) for _ in node.legal]
     s = sum(g)
-    node.P = [(1 - eps) * p + eps * x / s for p, x in zip(node.P, g)]
+    node.P = [(1 - eps) * p + eps * x / s for p, x in zip(node.P, g, strict=True)]
 
 
 def select(root, c_puct, fpu_reduction):
@@ -116,8 +127,8 @@ class Tree:
 
     def __init__(self, state, key="cur"):
         self.root = Node(state.copy())
-        self.key = key           # który ewaluator ocenia to drzewo
-        self.target = 0          # do ilu odwiedzin korzenia szukamy
+        self.key = key  # który ewaluator ocenia to drzewo
+        self.target = 0  # do ilu odwiedzin korzenia szukamy
 
     def advance(self, d):
         r = self.root
@@ -135,7 +146,7 @@ class Tree:
         r = self.root
         tot = sum(r.N)
         if tot:
-            for d, n in zip(r.legal, r.N):
+            for d, n in zip(r.legal, r.N, strict=True):
                 pol[d] = n / tot
         return pol
 
@@ -189,8 +200,9 @@ class Tree:
         return out
 
 
-def run_search(trees, evaluators, c_puct=1.5, fpu_reduction=0.2, leaves_per_tree=1,
-               should_stop=None, on_round=None):
+def run_search(
+    trees, evaluators, c_puct=1.5, fpu_reduction=0.2, leaves_per_tree=1, should_stop=None, on_round=None
+):
     """Prowadzi symulacje we wszystkich drzewach, aż każde osiągnie tree.target odwiedzin korzenia.
 
     evaluators: słownik klucz -> funkcja(states) -> (priory, oceny).
@@ -212,15 +224,15 @@ def run_search(trees, evaluators, c_puct=1.5, fpu_reduction=0.2, leaves_per_tree
                     break
                 seen.add(id(leaf))
                 pending.setdefault(t.key, []).append((path, leaf))
-                if not path:   # korzeń jeszcze nie oceniony — najpierw on
+                if not path:  # korzeń jeszcze nie oceniony — najpierw on
                     break
         for key, items in pending.items():
             priors, values = evaluators[key]([leaf.state for _, leaf in items])
-            for (path, leaf), pr, v in zip(items, priors, values):
+            for (path, leaf), pr, v in zip(items, priors, values, strict=True):
                 if not leaf.expanded:
                     expand(leaf, pr, v)
                 else:
-                    v = leaf.v   # ten sam liść oceniony dwa razy w jednej rundzie
+                    v = leaf.v  # ten sam liść oceniony dwa razy w jednej rundzie
                 backup(path, v if leaf.to_play == P1 else -v)
         if on_round is not None:
             on_round()

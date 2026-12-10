@@ -24,22 +24,22 @@ Kod nie używa numpy ani torch, żeby był szybki do kopiowania w MCTS
 i żeby procesy grające nie musiały ładować ciężkich bibliotek.
 """
 
-W = 9                       # liczba punktów w poziomie
-H = 13                      # liczba punktów w pionie (z liniami bramek)
+W = 9  # liczba punktów w poziomie
+H = 13  # liczba punktów w pionie (z liniami bramek)
 NPOINTS = W * H
 FIELD_TOP, FIELD_BOTTOM = 1, 11
 GOAL_X = (3, 4, 5)
 TOP_GOAL_Y, BOTTOM_GOAL_Y = 0, 12
 
-P1, P2 = 0, 1               # P1 = gracz #1 (dół, zaczyna), P2 = gracz #2 (góra)
+P1, P2 = 0, 1  # P1 = gracz #1 (dół, zaczyna), P2 = gracz #2 (góra)
 
 # Kierunki: 0=N (w górę), potem zgodnie z ruchem wskazówek zegara.
 DIRS = ((0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1))
 DIR_NAMES = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
 DIR_ARROWS = ("↑", "↗", "→", "↘", "↓", "↙", "←", "↖")
 OPPOSITE = tuple((d + 4) % 8 for d in range(8))
-FLIP_V = (4, 3, 2, 1, 0, 7, 6, 5)   # odbicie góra-dół (zamiana stron graczy)
-FLIP_H = (0, 7, 6, 5, 4, 3, 2, 1)   # odbicie lustrzane lewo-prawo
+FLIP_V = (4, 3, 2, 1, 0, 7, 6, 5)  # odbicie góra-dół (zamiana stron graczy)
+FLIP_H = (0, 7, 6, 5, 4, 3, 2, 1)  # odbicie lustrzane lewo-prawo
 
 
 def idx(x, y):
@@ -92,10 +92,10 @@ def _edge_kind(x, y, d):
 
 
 def _build_tables():
-    neighbor = []          # neighbor[p][d] = punkt docelowy albo -1
-    static_mask = []       # bity kierunków, w które w ogóle wolno grać z punktu p
-    border_point = []      # 1 jeśli punkt leży na bandzie
-    border_edges = []      # lista odcinków bandy (do rysowania)
+    neighbor = []  # neighbor[p][d] = punkt docelowy albo -1
+    static_mask = []  # bity kierunków, w które w ogóle wolno grać z punktu p
+    border_point = []  # 1 jeśli punkt leży na bandzie
+    border_edges = []  # lista odcinków bandy (do rysowania)
     for p in range(NPOINTS):
         x, y = xy(p)
         row, mask, on_border = [], 0, 0
@@ -127,15 +127,15 @@ BITS_TO_DIRS = tuple(tuple(d for d in range(8) if m >> d & 1) for m in range(256
 class State:
     """Pozycja w grze. Kopiowanie jest tanie (dwa bytearray po 117 bajtów)."""
 
-    __slots__ = ("used", "touched", "ball", "to_play", "winner", "reason", "steps")
+    __slots__ = ("ball", "reason", "steps", "to_play", "touched", "used", "winner")
 
     def __init__(self):
-        self.used = bytearray(NPOINTS)          # bity kierunków już narysowanych odcinków
+        self.used = bytearray(NPOINTS)  # bity kierunków już narysowanych odcinków
         self.touched = bytearray(BORDER_POINTS)  # punkty, od których piłka się odbija
         self.ball = CENTER
         self.to_play = P1
-        self.winner = None                      # None, P1 albo P2
-        self.reason = None                      # 'goal', 'own_goal', 'blocked'
+        self.winner = None  # None, P1 albo P2
+        self.reason = None  # 'goal', 'own_goal', 'blocked'
         self.steps = 0
 
     def copy(self):

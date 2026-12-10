@@ -22,6 +22,8 @@ select = [
 ignore = [
   "E501",                        # długość linii pilnuje formatter
   "E741",                        # krótkie nazwy jak l, I są tu czytelne w kontekście
+  "RUF005",                      # a + [b] zamiast [*a, b]: czysto stylistyczne
+  "NPY002",                      # globalny np.random wystarcza (każdy proces ma własny stan)
   "RUF001", "RUF002", "RUF003",  # „podejrzane” znaki Unicode: polskie teksty, —, ×, strzałki
 ]
 

@@ -1,12 +1,25 @@
 import os
-import sys
 import random
+import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from pilka.game import (State, idx, xy, P1, P2, NEIGHBOR, STATIC_MASK, BORDER_POINTS,
-                        CENTER, replay, split_into_turns, text_to_dirs, dirs_to_text)
+from pilka.game import (
+    BORDER_POINTS,
+    CENTER,
+    NEIGHBOR,
+    P1,
+    P2,
+    STATIC_MASK,
+    State,
+    dirs_to_text,
+    idx,
+    replay,
+    split_into_turns,
+    text_to_dirs,
+    xy,
+)
 
 N, NE, E, SE, S, SW, W_, NW = range(8)
 
@@ -39,14 +52,14 @@ class TestBoard(unittest.TestCase):
         self.assertEqual(NEIGHBOR[post][N], -1)
         self.assertEqual(NEIGHBOR[post][NE], idx(4, 0))
         self.assertEqual(NEIGHBOR[post][NW], -1)
-        self.assertEqual(NEIGHBOR[post][E], idx(4, 1))     # wzdłuż linii bramkowej wolno
-        self.assertEqual(NEIGHBOR[post][W_], -1)           # linia końcowa to banda
+        self.assertEqual(NEIGHBOR[post][E], idx(4, 1))  # wzdłuż linii bramkowej wolno
+        self.assertEqual(NEIGHBOR[post][W_], -1)  # linia końcowa to banda
         self.assertTrue(BORDER_POINTS[post])
         mid = idx(4, 1)
         self.assertFalse(BORDER_POINTS[mid])
         self.assertEqual(NEIGHBOR[mid][N], idx(4, 0))
         self.assertEqual(NEIGHBOR[mid][NW], idx(3, 0))
-        self.assertEqual(NEIGHBOR[idx(2, 1)][NE], -1)      # skos poza boiskiem
+        self.assertEqual(NEIGHBOR[idx(2, 1)][NE], -1)  # skos poza boiskiem
 
     def test_no_bounce_in_open_field(self):
         s = State()
@@ -56,8 +69,8 @@ class TestBoard(unittest.TestCase):
 
     def test_bounce_on_visited_point(self):
         s = State()
-        s.play(N)      # P1: (4,6)->(4,5)
-        s.play(E)      # P2: (4,5)->(5,5)
+        s.play(N)  # P1: (4,6)->(4,5)
+        s.play(E)  # P2: (4,5)->(5,5)
         self.assertEqual(s.to_play, P1)
         bounce = s.play(SW)  # P1: (5,5)->(4,6) — punkt startowy już odwiedzony
         self.assertTrue(bounce)
@@ -72,10 +85,10 @@ class TestBoard(unittest.TestCase):
 
     def test_bounce_on_border(self):
         s = State()
-        for d in (W_, W_, W_):   # (4,6)->(1,6), zmiany graczy
+        for d in (W_, W_, W_):  # (4,6)->(1,6), zmiany graczy
             s.play(d)
         mover = s.to_play
-        bounce = s.play(W_)      # na linię boczną
+        bounce = s.play(W_)  # na linię boczną
         self.assertTrue(bounce)
         self.assertEqual(s.to_play, mover)
 
@@ -116,9 +129,9 @@ class TestBoard(unittest.TestCase):
         # (0,2) to banda -> odbicie, ten sam gracz. Idziemy NE do (1,1) (banda, odbicie),
         # potem W do (0,1)? Linia końcowa to banda, więc nie wolno. Sprawdzamy róg skosem:
         mover = s.to_play
-        s.play(E)                # (0,2)->(1,2), (1,2) nieodwiedzony -> zmiana gracza
+        s.play(E)  # (0,2)->(1,2), (1,2) nieodwiedzony -> zmiana gracza
         self.assertNotEqual(s.to_play, mover)
-        s.play(NW)               # (1,2)->(0,1) róg: banda -> odbicie
+        s.play(NW)  # (1,2)->(0,1) róg: banda -> odbicie
         # Z rogu jedyny ruch to SE, a ten odcinek jest już narysowany -> zablokowany, przegrywa.
         self.assertTrue(s.over)
         self.assertEqual(s.reason, "blocked")

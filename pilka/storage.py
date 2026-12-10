@@ -47,8 +47,14 @@ class GameLog:
         return self._file
 
     def append(self, version, dirs, winner, reason, pi_steps, pis):
-        rec = {"t": round(time.time(), 1), "v": version, "d": "".join(map(str, dirs)),
-               "w": winner, "r": reason, "pi": [[int(i), pack_pi(p)] for i, p in zip(pi_steps, pis)]}
+        rec = {
+            "t": round(time.time(), 1),
+            "v": version,
+            "d": "".join(map(str, dirs)),
+            "w": winner,
+            "r": reason,
+            "pi": [[int(i), pack_pi(p)] for i, p in zip(pi_steps, pis, strict=True)],
+        }
         f = self._open()
         f.write(json.dumps(rec, separators=(",", ":")) + "\n")
         f.flush()
@@ -63,7 +69,7 @@ class GameLog:
 def iter_games_newest_first():
     for path in sorted(glob.glob(os.path.join(config.GAMES_DIR, "games_*.jsonl")), reverse=True):
         try:
-            with open(path, "r", encoding="utf-8") as f:
+            with open(path, encoding="utf-8") as f:
                 lines = f.readlines()
         except OSError:
             continue
@@ -71,7 +77,7 @@ def iter_games_newest_first():
             try:
                 yield json.loads(line)
             except ValueError:
-                continue   # np. ucięta ostatnia linia po zaniku prądu
+                continue  # np. ucięta ostatnia linia po zaniku prądu
 
 
 def count_games():

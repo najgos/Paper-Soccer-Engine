@@ -1,0 +1,21 @@
+# Sprawdzenia przed każdym commitem (instalacja: .venv\Scripts\pre-commit install).
+# Używają ruffa i Pythona ze środowiska projektu (.venv), więc nie potrzebują internetu.
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff (lint, poprawia co umie)
+        entry: .venv\\Scripts\\ruff.exe check --fix
+        language: system
+        types: [python]
+      - id: ruff-format
+        name: ruff (formatowanie)
+        entry: .venv\\Scripts\\ruff.exe format
+        language: system
+        types: [python]
+      - id: unit-tests
+        name: testy jednostkowe
+        entry: .venv\\Scripts\\python.exe -m unittest discover -s tests -p "test_*.py"
+        language: system
+        pass_filenames: false
+        types: [python]

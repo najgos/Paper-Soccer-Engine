@@ -1,12 +1,23 @@
 """Zakładka Graj: partia człowiek kontra silnik."""
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QPushButton, QComboBox, QLabel,
-                               QSlider, QCheckBox, QListWidget, QGroupBox, QMessageBox)
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QListWidget,
+    QMessageBox,
+    QPushButton,
+    QSlider,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ..engine import win_percent
 from ..game import P1, P2
-from .board import BoardWidget, player_name, REASONS
+from .board import REASONS, BoardWidget, player_name
 from .common import EngineRunner, fill_engine_combo, turns_lines
 
 
@@ -20,8 +31,8 @@ class PlayTab(QWidget):
         self.dirs = []
         self.user_side = P1
         self.phase = "idle"
-        self.before = None          # szanse gracza przed jego ruchem (%)
-        self.await_after = False    # czy czekamy na ocenę po ruchu gracza
+        self.before = None  # szanse gracza przed jego ruchem (%)
+        self.await_after = False  # czy czekamy na ocenę po ruchu gracza
         self.engine_first_step = True
 
         self.board = BoardWidget(interactive=True)
@@ -32,8 +43,9 @@ class PlayTab(QWidget):
         g = QGroupBox("Ustawienia partii")
         gl = QVBoxLayout(g)
         self.side_combo = QComboBox()
-        self.side_combo.addItems(["Gram jako #1 (zaczynam, bronię dolnej bramki)",
-                                  "Gram jako #2 (silnik zaczyna)"])
+        self.side_combo.addItems(
+            ["Gram jako #1 (zaczynam, bronię dolnej bramki)", "Gram jako #2 (silnik zaczyna)"]
+        )
         gl.addWidget(self.side_combo)
         row = QHBoxLayout()
         self.engine_combo = QComboBox()
@@ -178,9 +190,8 @@ class PlayTab(QWidget):
     def user_step(self, d):
         if self.phase != "user":
             return
-        before_dirs = list(self.dirs)
         if self.runner.busy():
-            self.runner.stop()   # kończy wstępną ocenę; wynik przyjdzie sygnałem
+            self.runner.stop()  # kończy wstępną ocenę; wynik przyjdzie sygnałem
         self.dirs.append(d)
         self._refresh()
         s = self.board.state
@@ -209,8 +220,10 @@ class PlayTab(QWidget):
             verdict, color = "niedokładność", "#ef6c00"
         else:
             verdict, color = "dobry ruch", "#2e7d32"
-        self.feedback.setText(f"Twój ruch: szanse {self.before:.0f}% → {after:.0f}% "
-                              f"({diff:+.0f}) — <span style='color:{color}'><b>{verdict}</b></span>")
+        self.feedback.setText(
+            f"Twój ruch: szanse {self.before:.0f}% → {after:.0f}% "
+            f"({diff:+.0f}) — <span style='color:{color}'><b>{verdict}</b></span>"
+        )
 
     def _game_over(self):
         self.phase = "over"

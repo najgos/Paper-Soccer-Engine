@@ -9,9 +9,9 @@ import queue
 import random
 
 from .baseline import heuristic_evaluator
-from .game import State, P1, P2
+from .game import P1, P2, State
 from .mcts import Tree, run_search
-from .selfplay import RemoteEvaluator, ParentWatch, lower_priority
+from .selfplay import ParentWatch, RemoteEvaluator, lower_priority
 
 
 def play_match(tag_a, tag_b, games, sims_a, sims_b, evaluators, stop_ev, rng, random_steps=4, watch=None):
@@ -73,10 +73,11 @@ def eval_main(cid, settings, req_q, resp_q, game_q, eval_q, stop_ev):
             }
             n, sims = settings["eval_games"], settings["eval_sims"]
             s_prev = play_match(v, v - 1, n, sims, sims, evaluators, stop_ev, rng, watch=watch)
-            s_base = play_match(v, "base", n, sims, settings["baseline_sims"], evaluators, stop_ev, rng,
-                                watch=watch)
+            s_base = play_match(
+                v, "base", n, sims, settings["baseline_sims"], evaluators, stop_ev, rng, watch=watch
+            )
             if s_prev is None or s_base is None or stop_ev.is_set():
-                break   # przerwane — mecz zostanie powtórzony po wznowieniu
+                break  # przerwane — mecz zostanie powtórzony po wznowieniu
             game_q.put(("eval", v, s_prev, s_base))
     finally:
         game_q.put(("bye", cid))

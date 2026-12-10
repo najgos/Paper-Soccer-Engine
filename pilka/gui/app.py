@@ -5,9 +5,8 @@ import sys
 import time
 import traceback
 
-from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QApplication, QMainWindow, QTabWidget, QMessageBox, QLabel, QDialog, QVBoxLayout
+from PySide6.QtWidgets import QApplication, QDialog, QLabel, QMainWindow, QMessageBox, QTabWidget, QVBoxLayout
 
 from .. import config
 
@@ -28,9 +27,10 @@ class MainWindow(QMainWindow):
         icon = os.path.join(config.ROOT, "pilka", "gui", "icon.ico")
         if os.path.exists(icon):
             self.setWindowIcon(QIcon(icon))
-        from .tab_training import TrainingTab
         from .tab_analysis import AnalysisTab
         from .tab_play import PlayTab
+        from .tab_training import TrainingTab
+
         self.tabs = QTabWidget()
         self.training = TrainingTab()
         self.analysis = AnalysisTab()

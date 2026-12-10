@@ -1,12 +1,11 @@
 """Sieć neuronowa w stylu AlphaZero: wspólny tułów z blokami rezydualnymi i dwie głowy.
 
-    policy — 8 liczb (logity), po jednej na kierunek kanoniczny,
-    value  — jedna liczba z zakresu -1..1: ocena pozycji dla gracza na ruchu.
+policy — 8 liczb (logity), po jednej na kierunek kanoniczny,
+value  — jedna liczba z zakresu -1..1: ocena pozycji dla gracza na ruchu.
 """
 
 import os
 
-import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -34,8 +33,8 @@ class PilkaNet(nn.Module):
         super().__init__()
         self.channels, self.blocks = channels, blocks
         self.stem = nn.Sequential(
-            nn.Conv2d(N_PLANES, channels, 3, padding=1, bias=False),
-            nn.BatchNorm2d(channels), nn.ReLU())
+            nn.Conv2d(N_PLANES, channels, 3, padding=1, bias=False), nn.BatchNorm2d(channels), nn.ReLU()
+        )
         self.body = nn.Sequential(*[ResBlock(channels) for _ in range(blocks)])
         self.p_conv = nn.Sequential(nn.Conv2d(channels, 4, 1, bias=False), nn.BatchNorm2d(4), nn.ReLU())
         self.p_fc = nn.Linear(4 * H * W, 8)
@@ -89,6 +88,7 @@ class NetEvaluator:
 
     def __call__(self, states):
         from .encoding import encode_batch
+
         probs, vals = predict_planes(self.model, encode_batch(states), self.device)
         priors = [canonical_to_actual(probs[i], s.to_play) for i, s in enumerate(states)]
         return priors, [float(v) for v in vals]

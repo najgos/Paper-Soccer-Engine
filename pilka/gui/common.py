@@ -12,8 +12,8 @@ from ..game import DIR_ARROWS, P1, split_into_turns
 class EngineRunner(QObject):
     """Uruchamia Engine.think w osobnym wątku; wyniki przychodzą sygnałami do wątku okienka."""
 
-    progress = Signal(object)    # (nr_zadania, info)
-    finished = Signal(object)    # (nr_zadania, info)
+    progress = Signal(object)  # (nr_zadania, info)
+    finished = Signal(object)  # (nr_zadania, info)
     error = Signal(str)
 
     def __init__(self):
@@ -36,15 +36,21 @@ class EngineRunner(QObject):
         job = self.job
         ev = threading.Event()
         self.stop_ev = ev
-        self.thread = threading.Thread(target=self._run, args=(list(dirs), max_time, job, ev, progress_every),
-                                       daemon=True)
+        self.thread = threading.Thread(
+            target=self._run, args=(list(dirs), max_time, job, ev, progress_every), daemon=True
+        )
         self.thread.start()
         return job
 
     def _run(self, dirs, max_time, job, ev, every):
         try:
-            info = self.engine.think(dirs, max_time=max_time, stop_event=ev,
-                                     progress=lambda i: self.progress.emit((job, i)), progress_every=every)
+            info = self.engine.think(
+                dirs,
+                max_time=max_time,
+                stop_event=ev,
+                progress=lambda i: self.progress.emit((job, i)),
+                progress_every=every,
+            )
             self.finished.emit((job, info))
         except Exception:
             self.error.emit(traceback.format_exc())

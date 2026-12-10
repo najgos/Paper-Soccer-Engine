@@ -11,7 +11,6 @@ grające oddadzą ostatnie skończone partie, zapisuje wszystko i kończy.
 """
 
 import collections
-import glob
 import os
 import queue
 import time
@@ -21,15 +20,14 @@ import torch
 import torch.nn.functional as F
 
 from . import config
-from .encoding import N_PLANES, MIRROR_PLANES, FLIP_H_ARR
+from .encoding import FLIP_H_ARR, MIRROR_PLANES, N_PLANES
 from .game import H, W
-from .model import PilkaNet, load_model_file, save_model_file, pick_device
+from .model import PilkaNet, load_model_file, pick_device, save_model_file
 from .storage import GameLog, iter_games_newest_first, samples_from_record
 
-
-GATHER_WAIT = 0.010    # s: jak długo czekać na prośby od pozostałych procesów
-MAX_BATCH = 2048       # maksymalna paczka pozycji liczona naraz na GPU
-FRESH_BATCH = 512      # co ile nowych pozycji mierzyć błąd na świeżych partiach
+GATHER_WAIT = 0.010  # s: jak długo czekać na prośby od pozostałych procesów
+MAX_BATCH = 2048  # maksymalna paczka pozycji liczona naraz na GPU
+FRESH_BATCH = 512  # co ile nowych pozycji mierzyć błąd na świeżych partiach
 
 
 class ReplayBuffer:
@@ -72,7 +70,7 @@ class Trainer:
         self.req_q, self.resp_qs, self.game_q = req_q, resp_qs, game_q
         self.stat_q, self.eval_q, self.stop_ev = stat_q, eval_q, stop_ev
         self.n_clients = n_clients
-        self.n_workers = max(1, n_clients - 1)   # bez procesu meczów kontrolnych
+        self.n_workers = max(1, n_clients - 1)  # bez procesu meczów kontrolnych
         self.evals = 0
         self.evals_mark = (time.time(), 0)
         self.device = pick_device()
@@ -90,7 +88,7 @@ class Trainer:
         self.fresh_pending, self.fresh_pending_n = [], 0
         self.fresh_acc = [0.0, 0.0, 0]
         self.last_fresh = (None, None)
-        self.st["hist"].setdefault("fresh", [])   # starsze checkpointy nie mają tej historii
+        self.st["hist"].setdefault("fresh", [])  # starsze checkpointy nie mają tej historii
         self.session_start = time.time()
         self.last_tick = time.time()
         self.last_save = time.time()
@@ -122,9 +120,16 @@ class Trainer:
         else:
             self.model = PilkaNet(s["channels"], s["blocks"]).to(self.device)
             self.opt = torch.optim.AdamW(self.model.parameters(), lr=s["lr"], weight_decay=s["weight_decay"])
-            self.st = {"games": 0, "positions": 0, "steps": 0, "credit": 0.0, "version": 0,
-                       "train_time": 0.0, "version_time": 0.0,
-                       "hist": {"loss": [], "gph": [], "elo": [{"v": 0, "elo": 0.0, "prev": None, "base": None}]}}
+            self.st = {
+                "games": 0,
+                "positions": 0,
+                "steps": 0,
+                "credit": 0.0,
+                "version": 0,
+                "train_time": 0.0,
+                "version_time": 0.0,
+                "hist": {"loss": [], "gph": [], "elo": [{"v": 0, "elo": 0.0, "prev": None, "base": None}]},
+            }
             save_model_file(self.model, self._vpath(0))
             self._save_checkpoint()
         for g in self.opt.param_groups:
@@ -142,8 +147,9 @@ class Trainer:
         return os.path.join(config.VERSIONS_DIR, f"net_v{v:04d}.pt")
 
     def _save_checkpoint(self):
-        save_model_file(self.model, config.CHECKPOINT,
-                        extra={"optimizer": self.opt.state_dict(), "stats": self.st})
+        save_model_file(
+            self.model, config.CHECKPOINT, extra={"optimizer": self.opt.state_dict(), "stats": self.st}
+        )
         self.last_save = time.time()
 
     def _rebuild_buffer(self):
@@ -191,7 +197,7 @@ class Trainer:
         while total < MAX_BATCH:
             try:
                 if len(cids) >= self.n_workers:
-                    r = self.req_q.get_nowait()       # mamy wszystkich — dobierz tylko to, co już czeka
+                    r = self.req_q.get_nowait()  # mamy wszystkich — dobierz tylko to, co już czeka
                 else:
                     rem = deadline - time.perf_counter()
                     if rem <= 0:
@@ -215,7 +221,7 @@ class Trainer:
             off = 0
             for cid, _, planes in group:
                 k = len(planes)
-                self.resp_qs[cid].put((probs[off:off + k], vals[off:off + k]))
+                self.resp_qs[cid].put((probs[off : off + k], vals[off : off + k]))
                 off += k
             n += len(arr)
         self.evals += n
@@ -230,7 +236,7 @@ class Trainer:
                 return
             kind = msg[0]
             if kind == "game":
-                _, wid, dirs, winner, reason, pi_steps, planes, pis, zs = msg
+                _, _wid, dirs, winner, reason, pi_steps, planes, pis, zs = msg
                 self.log.append(self.st["version"], dirs, winner, reason, pi_steps, pis)
                 if len(zs):
                     # Do bufora dopiero po zmierzeniu błędu na tych (jeszcze nieuczonych) pozycjach.
@@ -240,7 +246,9 @@ class Trainer:
                         self._eval_fresh()
                 self.st["games"] += 1
                 self.st["positions"] += len(zs)
-                self.st["credit"] = min(self.st["credit"] + len(zs) * self.s["train_ratio"] / self.s["batch_size"], 200.0)
+                self.st["credit"] = min(
+                    self.st["credit"] + len(zs) * self.s["train_ratio"] / self.s["batch_size"], 200.0
+                )
                 self.game_times.append(time.time())
             elif kind == "eval":
                 _, v, s_prev, s_base = msg
@@ -272,6 +280,7 @@ class Trainer:
 
     def _record_eval(self, v, s_prev, s_base):
         from .evalproc import elo_diff
+
         elo = self.st["hist"]["elo"]
         prev = next((e for e in elo if e["v"] == v - 1), None)
         base_elo = prev["elo"] if prev else 0.0
@@ -319,7 +328,9 @@ class Trainer:
             f = self.fresh_acc
             if f[2] > 0:
                 self.last_fresh = (f[0] / f[2], f[1] / f[2])
-                self.st["hist"]["fresh"].append([self.st["steps"], round(f[0] / f[2], 4), round(f[1] / f[2], 4)])
+                self.st["hist"]["fresh"].append(
+                    [self.st["steps"], round(f[0] / f[2], 4), round(f[1] / f[2], 4)]
+                )
                 self.st["hist"]["fresh"] = self.st["hist"]["fresh"][-4000:]
                 self.fresh_acc = [0.0, 0.0, 0]
 
@@ -345,12 +356,24 @@ class Trainer:
         t0, e0 = self.evals_mark
         nps = (self.evals - e0) / (now - t0) if now > t0 else 0.0
         self.evals_mark = (now, self.evals)
-        self._put_stat({"type": "stats", "games": st["games"], "positions": st["positions"],
-                        "steps": st["steps"], "version": st["version"], "buffer": self.buffer.size,
-                        "train_time": st["train_time"], "gph": self.games_per_hour(),
-                        "loss_p": self.last_loss[0], "loss_v": self.last_loss[1], "nps": nps,
-                        "fresh_p": self.last_fresh[0], "fresh_v": self.last_fresh[1],
-                        "next_version_in": max(0.0, self.s["version_minutes"] * 60 - st["version_time"])})
+        self._put_stat(
+            {
+                "type": "stats",
+                "games": st["games"],
+                "positions": st["positions"],
+                "steps": st["steps"],
+                "version": st["version"],
+                "buffer": self.buffer.size,
+                "train_time": st["train_time"],
+                "gph": self.games_per_hour(),
+                "loss_p": self.last_loss[0],
+                "loss_v": self.last_loss[1],
+                "nps": nps,
+                "fresh_p": self.last_fresh[0],
+                "fresh_v": self.last_fresh[1],
+                "next_version_in": max(0.0, self.s["version_minutes"] * 60 - st["version_time"]),
+            }
+        )
 
     def _send_history(self):
         self._put_stat({"type": "history", "hist": self.st["hist"]})
@@ -359,6 +382,7 @@ class Trainer:
     def run(self):
         s = self.s
         from .selfplay import ParentWatch
+
         watch = ParentWatch(self.stop_ev)
         self.status("Trening trwa")
         self._send_history()
@@ -375,7 +399,9 @@ class Trainer:
             self.st["version_time"] += dt
             if now - self.last_gph_point > 300:
                 self.last_gph_point = now
-                self.st["hist"]["gph"].append([round(self.st["train_time"] / 3600, 3), round(self.games_per_hour())])
+                self.st["hist"]["gph"].append(
+                    [round(self.st["train_time"] / 3600, 3), round(self.games_per_hour())]
+                )
                 self.st["hist"]["gph"] = self.st["hist"]["gph"][-2000:]
             if self.st["version_time"] >= max(0.1, s["version_minutes"]) * 60:
                 self.new_version()
@@ -395,7 +421,7 @@ class Trainer:
         byes = set()
         deadline = time.time() + 20
         while len(byes) < self.n_clients and time.time() < deadline:
-            self.serve(timeout=0.01)   # odpowiadamy, żeby nikt nie wisiał
+            self.serve(timeout=0.01)  # odpowiadamy, żeby nikt nie wisiał
             self.drain_games(byes)
         self.drain_games(byes)
         self._eval_fresh()
@@ -416,8 +442,9 @@ def server_main(settings, req_q, resp_qs, game_q, stat_q, eval_q, stop_ev, n_cli
         stop_ev.set()
         if trainer is not None:
             trainer.shutdown()
-    except Exception as e:  # błąd: pokaż w okienku, ale spróbuj zapisać postęp
+    except Exception:  # błąd: pokaż w okienku, ale spróbuj zapisać postęp
         import traceback
+
         stat_q.put({"type": "error", "text": traceback.format_exc()})
         stop_ev.set()
         if trainer is not None:

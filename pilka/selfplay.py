@@ -10,15 +10,16 @@ import time
 
 import numpy as np
 
-from .encoding import encode, encode_batch, canonical_to_actual, actual_to_canonical
+from .encoding import actual_to_canonical, canonical_to_actual, encode, encode_batch
 from .game import State
-from .mcts import Tree, run_search, expand, add_dirichlet_noise
+from .mcts import Tree, add_dirichlet_noise, expand, run_search
 
 
 def lower_priority():
     """Obniża priorytet procesu, żeby komputer dało się normalnie używać podczas treningu."""
     try:
         import ctypes
+
         BELOW_NORMAL = 0x00004000
         k = ctypes.windll.kernel32
         k.SetPriorityClass(k.GetCurrentProcess(), BELOW_NORMAL)
@@ -31,6 +32,7 @@ class ParentWatch:
 
     def __init__(self, stop_ev):
         import multiprocessing as mp
+
         self.parent = mp.parent_process()
         self.stop_ev = stop_ev
         self.last = 0.0
@@ -101,8 +103,9 @@ def worker_main(wid, settings, req_q, resp_q, game_q, live_q, stop_ev):
         s = slots[0]
         r = s.tree.root
         try:
-            live_q.put_nowait(("live", wid, game_no[0], list(s.dirs), s.tree.visit_policy(),
-                               r.q_value(), r.to_play, r.n))
+            live_q.put_nowait(
+                ("live", wid, game_no[0], list(s.dirs), s.tree.visit_policy(), r.q_value(), r.to_play, r.n)
+            )
         except queue.Full:
             pass
 
@@ -112,7 +115,7 @@ def worker_main(wid, settings, req_q, resp_q, game_q, live_q, stop_ev):
             need = [s for s in slots if not s.tree.root.expanded and len(s.tree.root.legal) > 1]
             if need:
                 priors, vals = ev([s.tree.root.state for s in need])
-                for s, p, v in zip(need, priors, vals):
+                for s, p, v in zip(need, priors, vals, strict=True):
                     expand(s.tree.root, p, v)
             for s in slots:
                 if not s.noised and s.tree.root.expanded:
@@ -131,7 +134,7 @@ def worker_main(wid, settings, req_q, resp_q, game_q, live_q, stop_ev):
             for i, s in enumerate(slots):
                 r = s.tree.root
                 if len(r.legal) == 1:
-                    d = r.legal[0]          # ruch wymuszony: bez zapisu do nauki
+                    d = r.legal[0]  # ruch wymuszony: bez zapisu do nauki
                 else:
                     pi = np.array(s.tree.visit_policy(), np.float32)
                     s.planes.append(encode(r.state))

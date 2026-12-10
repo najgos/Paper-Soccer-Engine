@@ -4,16 +4,29 @@ import os
 import time
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QKeySequence, QShortcut, QGuiApplication
-from PySide6.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QPushButton, QComboBox, QLabel,
-                               QLineEdit, QTableWidget, QTableWidgetItem, QListWidget, QGroupBox,
-                               QMessageBox, QHeaderView, QFileDialog)
+from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
+from PySide6.QtWidgets import (
+    QComboBox,
+    QFileDialog,
+    QGroupBox,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QMessageBox,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
 
 from .. import config
 from ..engine import win_percent
-from ..game import DIR_ARROWS, DIR_NAMES, P1, dirs_to_text, text_to_dirs, split_into_turns
-from .board import BoardWidget, player_name, REASONS
-from .common import EngineRunner, fill_engine_combo, arrows_text, value_text
+from ..game import DIR_ARROWS, DIR_NAMES, dirs_to_text, split_into_turns, text_to_dirs
+from .board import REASONS, BoardWidget, player_name
+from .common import EngineRunner, arrows_text, fill_engine_combo, value_text
 
 
 class AnalysisTab(QWidget):
@@ -83,8 +96,12 @@ class AnalysisTab(QWidget):
         self.record.returnPressed.connect(self.load_text)
         pl.addWidget(self.record)
         row = QHBoxLayout()
-        for text, fn in (("Wczytaj", self.load_text), ("Kopiuj", self.copy_text),
-                         ("Zapisz do pliku", self.save_file), ("Otwórz plik", self.open_file)):
+        for text, fn in (
+            ("Wczytaj", self.load_text),
+            ("Kopiuj", self.copy_text),
+            ("Zapisz do pliku", self.save_file),
+            ("Otwórz plik", self.open_file),
+        ):
             b = QPushButton(text)
             b.clicked.connect(fn)
             row.addWidget(b)
@@ -146,8 +163,9 @@ class AnalysisTab(QWidget):
         self.table.setRowCount(len(info["stats"]))
         for r, (d, frac, q, prior) in enumerate(info["stats"]):
             chance = f"{win_percent(q):.0f}%" if q is not None else "—"
-            for c, text in enumerate((f"{DIR_ARROWS[d]} {DIR_NAMES[d]}", f"{frac * 100:.1f}%", chance,
-                                      f"{prior * 100:.1f}%")):
+            for c, text in enumerate(
+                (f"{DIR_ARROWS[d]} {DIR_NAMES[d]}", f"{frac * 100:.1f}%", chance, f"{prior * 100:.1f}%")
+            ):
                 it = QTableWidgetItem(text)
                 it.setTextAlignment(Qt.AlignCenter)
                 self.table.setItem(r, c, it)
@@ -232,7 +250,7 @@ class AnalysisTab(QWidget):
         config.ensure_dirs()
         path, _ = QFileDialog.getOpenFileName(self, "Otwórz partię", config.SAVED_GAMES_DIR, "Partie (*.txt)")
         if path:
-            with open(path, "r", encoding="utf-8") as f:
+            with open(path, encoding="utf-8") as f:
                 self.record.setText(f.read().strip())
             self.load_text()
 
