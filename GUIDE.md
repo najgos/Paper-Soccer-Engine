@@ -59,7 +59,7 @@ and the **game result**. Dirichlet noise and sampled moves at the start of a gam
 
 ### 5. Learning (`pilka/server.py`)
 The GPU server evaluates positions for all processes and, in between, trains the network on random
-positions from the buffer (the latest 400k), teaching:
+positions from the buffer (the latest 600k), teaching:
 - the policy → to predict the result of the MCTS search,
 - the value → to predict the game result.
 Every position is randomly mirrored left-right (free extra data).
@@ -120,7 +120,7 @@ Settings against overfitting (in `data/settings.json`, then Pause → Start):
 | `value_weight` | 0.5 | 0.25 | how strongly the network is trained to predict the game result |
 | `value_fraction` | 0.1 | 0.05 | fraction of a game's positions used to train the value (AlphaGo trick; the policy learns from all of them) |
 | `train_ratio` | 6 | 4 | how many times on average each position is used for learning |
-| `buffer_size` | 400000 | 600000 | how many of the latest positions we keep (about 1.3 KB of RAM per position) |
+| `buffer_size` | 600000 | 800000 | how many of the latest positions we keep (about 1.3 KB of RAM per position) |
 
 Mind the game length: the buffer holds a fixed number of **positions**, not games. As the network plays
 better, games get longer (here from about 60 to about 117 steps), so the buffer holds fewer different
@@ -129,7 +129,8 @@ games and the value head starts memorising results again. A larger `buffer_size`
 History of changes in this project: started with `value_fraction` 1.0 and a 200k buffer → value
 overfitting after 20 min → `weight_decay` 0.05, `value_weight` 0.5, `train_ratio` 6 (no effect) →
 `value_fraction` 0.25 (improvement) → after 2 h 20 min games were 2× longer and overfitting returned →
-`value_fraction` 0.1 and `buffer_size` 400k.
+`value_fraction` 0.1 and `buffer_size` 400k (fresh-game value loss 1.30 → 1.13, still above 1.0) →
+after 3 h 20 min `buffer_size` 600k.
 
 Change one or two settings at a time and watch the charts for 15–20 minutes. The best network version
 can always be chosen in the Play and Analysis tabs.
