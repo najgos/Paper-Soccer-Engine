@@ -1,11 +1,11 @@
-"""Test dymny okna: otwiera aplikację bez ekranu i klika po zakładkach.
+"""GUI smoke test: opens the application without a screen and clicks through the tabs.
 
-- Trening: zakładka się otwiera i rysuje wykresy (bez startu treningu),
-- Analiza: kilka kroków, analiza siecią przez chwilę, cofnij / ponów,
-- Graj: pełna partia z prostym silnikiem, potem rewanż (zamiana stron) z siecią.
+- Training: the tab opens and draws the charts (without starting training),
+- Analysis: a few steps, network analysis for a moment, undo / redo,
+- Play: a full game against the simple engine, then a rematch (sides swapped) against the network.
 
-Dane idą do folderu tymczasowego (PILKA_DATA), z małą siecią v1 zapisaną na start.
-Uruchomienie: .venv\\Scripts\\python tests\\smoke_gui.py   (około 1 minuty)
+Data goes to a temporary folder (PILKA_DATA), with a small v1 network saved at the start.
+Run: .venv\\Scripts\\python tests\\smoke_gui.py   (about 1 minute)
 """
 
 import os
@@ -17,7 +17,7 @@ import traceback
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TMP = tempfile.TemporaryDirectory()
-os.environ["PILKA_DATA"] = TMP.name  # przed importem pilka.config
+os.environ["PILKA_DATA"] = TMP.name  # before importing pilka.config
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, ROOT)
 
@@ -35,7 +35,7 @@ def excepthook(etype, value, tb):
 
 def check(cond, msg):
     if not cond:
-        print(f"BŁĄD: {msg}")
+        print(f"FAIL: {msg}")
         for e in ERRORS:
             print(e)
         sys.exit(1)
@@ -54,7 +54,7 @@ def wait(app, seconds, until=None):
 
 def select_engine(combo, key):
     i = combo.findData(key)
-    check(i >= 0, f"silnik {key} na liście")
+    check(i >= 0, f"engine {key} is listed")
     combo.setCurrentIndex(i)
 
 
@@ -88,12 +88,12 @@ def main():
     wait(app, 0.5)
     rng = random.Random(1)
 
-    # --- Trening ---
+    # --- Training ---
     w.tabs.setCurrentWidget(w.training)
     wait(app, 0.3)
-    check(not w.training.manager.running, "zakładka Trening otwarta, trening nie ruszył sam")
+    check(not w.training.manager.running, "Training tab open, training did not start by itself")
 
-    # --- Analiza ---
+    # --- Analysis ---
     a = w.analysis
     w.tabs.setCurrentWidget(a)
     a.refresh_engines()
@@ -101,41 +101,41 @@ def main():
     wait(app, 0.5)
     for _ in range(6):
         a.play(rng.choice(a.board.state.legal_moves()))
-    check(len(a.dirs) == 6, "Analiza: 6 kroków na planszy")
+    check(len(a.dirs) == 6, "Analysis: 6 steps on the board")
     a.analyze_btn.setChecked(True)
-    check(wait(app, 15, lambda: a.table.rowCount() > 0), "Analiza: tabela ruchów wypełniona przez sieć")
+    check(wait(app, 15, lambda: a.table.rowCount() > 0), "Analysis: move table filled by the network")
     a.undo()
     a.undo()
-    check(len(a.dirs) == 4, "Analiza: cofnięcie dwóch kroków")
+    check(len(a.dirs) == 4, "Analysis: two steps undone")
     a.redo_step()
-    check(len(a.dirs) == 5, "Analiza: ponowienie kroku")
+    check(len(a.dirs) == 5, "Analysis: one step redone")
     a.analyze_btn.setChecked(False)
     wait(app, 0.3)
 
-    # --- Graj ---
+    # --- Play ---
     p = w.play
     w.tabs.setCurrentWidget(p)
     p.time_slider.setValue(p.time_slider.minimum())
     p.feedback_cb.setChecked(True)
     select_engine(p.engine_combo, BASELINE)
-    check(play_game(app, p, rng), "Graj: pełna partia z prostym silnikiem")
-    check(len(p.dirs) > 0 and p.board.state.over, f"Graj: partia skończona po {len(p.dirs)} krokach")
+    check(play_game(app, p, rng), "Play: full game against the simple engine")
+    check(len(p.dirs) > 0 and p.board.state.over, f"Play: game finished after {len(p.dirs)} steps")
     select_engine(p.engine_combo, 1)
     side_before = p.side_combo.currentIndex()
     p.rematch()
-    check(p.side_combo.currentIndex() != side_before, "Graj: rewanż zamienia strony")
+    check(p.side_combo.currentIndex() != side_before, "Play: rematch swaps sides")
     end = time.time() + 180
     while p.phase != "over" and time.time() < end:
         wait(app, 0.05)
         if p.phase == "user":
             p.user_step(rng.choice(p.board.state.legal_moves()))
-    check(p.phase == "over", "Graj: pełna partia z siecią (rewanż)")
+    check(p.phase == "over", "Play: full game against the network (rematch)")
 
     w.close()
     wait(app, 0.5)
-    check(not ERRORS, "brak wyjątków w okienku")
-    check(not os.path.exists(os.path.join(config.DATA, "error.log")), "brak error.log")
-    print("TEST DYMNY OKNA: OK")
+    check(not ERRORS, "no exceptions in the GUI")
+    check(not os.path.exists(os.path.join(config.DATA, "error.log")), "no error.log")
+    print("GUI SMOKE TEST: OK")
 
 
 if __name__ == "__main__":
@@ -145,4 +145,4 @@ if __name__ == "__main__":
         try:
             TMP.cleanup()
         except OSError:
-            pass  # Windows: plik może być jeszcze otwarty
+            pass  # Windows: a file may still be open

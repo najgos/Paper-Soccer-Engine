@@ -1,7 +1,7 @@
-"""Testy „cichych błędów”: takich, przez które trening działa, ale sieć uczy się gorzej.
+"""Tests for "silent bugs": the kind that keep training running but make the network learn worse.
 
-Sprawdzają odbicia planszy (gracz #2 i lustro lewo-prawo), znak wyniku w MCTS
-przy odbiciu (ten sam gracz rusza dalej), zapis i odczyt partii, bufor i zapis sieci.
+They check board flips (player #2 and the left-right mirror), the sign of the result in MCTS
+on a bounce (the same player moves again), saving and loading games, the buffer and saving the network.
 """
 
 import os
@@ -26,7 +26,7 @@ from pilka.mcts import Node, Tree, backup, expand, run_search, select
 
 
 def random_states(n, seed=1, max_steps=200):
-    """Losowe pozycje w trakcie partii (z listą kroków, które do nich prowadzą)."""
+    """Random mid-game positions (with the list of steps leading to them)."""
     rng = random.Random(seed)
     out = []
     while len(out) < n:
@@ -50,13 +50,13 @@ def play(dirs):
 
 
 def edges(state):
-    """Zbiór narysowanych odcinków (punkt, kierunek) w rzeczywistej orientacji."""
+    """Set of drawn segments (point, direction) in the actual orientation."""
     return {(p, d) for p in range(W * H) for d in range(8) if state.used[p] >> d & 1}
 
 
 class TestEncodingSymmetry(unittest.TestCase):
     def test_p2_planes_are_flipped_top_bottom(self):
-        """Dla gracza #2 kreska z (x, y) w kierunku d leży w (x, H-1-y) w kierunku FLIP_V[d]."""
+        """For player #2 a segment from (x, y) in direction d appears at (x, H-1-y) in direction FLIP_V[d]."""
         checked = 0
         for s, _ in random_states(60, seed=2):
             if s.to_play != P2:
@@ -90,14 +90,14 @@ class TestEncodingSymmetry(unittest.TestCase):
             np.testing.assert_array_equal(canonical_to_actual(actual_to_canonical(pol, tp), tp), pol)
 
     def test_mirror_matches_mirrored_game(self):
-        """Lustro w treningu (MIRROR_PLANES + odwrócenie kolumn) = ta sama partia zagrana lustrzanie."""
+        """The training mirror (MIRROR_PLANES + reversed columns) = the same game played mirrored."""
         for s, dirs in random_states(40, seed=4):
             mirrored_state = play([FLIP_H[d] for d in dirs])
             got = encode(s)[MIRROR_PLANES][:, :, ::-1]
             np.testing.assert_array_equal(got, encode(mirrored_state))
 
     def test_mirror_of_policy_targets(self):
-        """Rozkład ruchów po odbiciu lustrzanym wskazuje lustrzane kierunki legalnych ruchów."""
+        """A mirrored move distribution points to the mirrored legal directions."""
         for s, dirs in random_states(40, seed=5):
             m = play([FLIP_H[d] for d in dirs])
             pol = np.zeros(8, np.float32)
@@ -109,14 +109,14 @@ class TestEncodingSymmetry(unittest.TestCase):
 
 
 def find_bounce(seed=6):
-    """Pozycja, w której krok d kończy się odbiciem (ten sam gracz rusza dalej)."""
+    """A position where step d ends in a bounce (the same player moves again)."""
     for s, _ in random_states(200, seed=seed):
         for d in s.legal_moves():
             t = s.copy()
             t.play(d)
             if t.winner is None and t.to_play == s.to_play:
                 return s, d
-    raise AssertionError("nie znaleziono odbicia")
+    raise AssertionError("no bounce found")
 
 
 class TestMctsSigns(unittest.TestCase):
@@ -125,11 +125,11 @@ class TestMctsSigns(unittest.TestCase):
         a = Node(s)
         t = s.copy()
         t.play(d)
-        b = Node(t)  # ten sam gracz na ruchu co w a
+        b = Node(t)  # the same player to move as in a
         self.assertEqual(a.to_play, b.to_play)
-        a.N[0] = b.N[0] = 1  # jak po select (z wirtualną przegraną)
+        a.N[0] = b.N[0] = 1  # as after select (with the virtual loss)
         a.W[0] = b.W[0] = -1.0
-        z_p1 = 1.0 if a.to_play == P1 else -1.0  # wygrywa gracz na ruchu
+        z_p1 = 1.0 if a.to_play == P1 else -1.0  # the player to move wins
         backup([(a, 0), (b, 0)], z_p1)
         self.assertAlmostEqual(a.W[0], 1.0)
         self.assertAlmostEqual(b.W[0], 1.0)
@@ -143,7 +143,7 @@ class TestMctsSigns(unittest.TestCase):
         self.assertNotEqual(a.to_play, b.to_play)
         a.N[0] = b.N[0] = 1
         a.W[0] = b.W[0] = -1.0
-        backup([(a, 0), (b, 0)], 1.0)  # wygrywa #1
+        backup([(a, 0), (b, 0)], 1.0)  # #1 wins
         self.assertAlmostEqual(a.W[0], 1.0 if a.to_play == P1 else -1.0)
         self.assertAlmostEqual(b.W[0], 1.0 if b.to_play == P1 else -1.0)
 
@@ -156,7 +156,7 @@ class TestMctsSigns(unittest.TestCase):
         self.assertEqual(tree.root.n, 1)
 
     def test_finds_win_through_bounce(self):
-        """MCTS znajduje gola, do którego trzeba dojść przez odbicie (dwa kroki tego samego gracza)."""
+        """MCTS finds a goal that can only be reached through a bounce (two steps by the same player)."""
         rng = random.Random(7)
         found = 0
         for s, _ in random_states(3000, seed=8, max_steps=400):
@@ -181,11 +181,11 @@ class TestMctsSigns(unittest.TestCase):
             tree.target = 800
             run_search([tree], {"cur": heuristic_evaluator})
             best = tree.choose(0.0, rng)
-            self.assertIn(best, winning_first, f"pozycja {s.steps} kroków, wybrano {best}")
+            self.assertIn(best, winning_first, f"position after {s.steps} steps, chose {best}")
             found += 1
             if found >= 5:
                 break
-        self.assertGreater(found, 0, "brak pozycji testowych")
+        self.assertGreater(found, 0, "no test positions")
 
 
 class TestStorage(unittest.TestCase):
@@ -237,7 +237,7 @@ class TestReplayBuffer(unittest.TestCase):
     def _fake(self, n, start=0):
         planes = np.zeros((n, 11, H, W), np.uint8)
         pis = np.full((n, 8), 1 / 8, np.float32)
-        zs = np.arange(start, start + n, dtype=np.float32)  # numer pozycji zamiast wyniku
+        zs = np.arange(start, start + n, dtype=np.float32)  # position number instead of the result
         return planes, pis, zs
 
     def test_value_fraction(self):
