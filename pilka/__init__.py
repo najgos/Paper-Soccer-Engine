@@ -1,1 +1,1 @@
-"""PilkaAI — silnik piłkarzyków (paper soccer) uczony metodą AlphaZero."""
+"""PilkaAI — a paper soccer engine trained with the AlphaZero method."""

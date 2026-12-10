@@ -1,8 +1,8 @@
 @echo off
-rem Uruchamia program PilkaAI (bez okna konsoli).
+rem Starts PilkaAI (without a console window).
 cd /d "%~dp0"
 if not exist ".venv\Scripts\pythonw.exe" (
-    echo Brak srodowiska Pythona. Uruchom najpierw setup.bat
+    echo Python environment not found. Run setup.bat first.
     pause
     exit /b 1
 )

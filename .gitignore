@@ -1,9 +1,9 @@
-# środowisko i pamięć podręczna
+# environment and caches
 .venv/
 .cache/
 __pycache__/
 *.pyc
 .ruff_cache/
 
-# dane treningu: sieci, partie, ustawienia — duże i ciągle się zmieniają
+# training data: networks, games, settings — large and constantly changing
 data/
