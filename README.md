@@ -1,4 +1,4 @@
-# Paper Soccer Engine (PilkaAI)
+# Paper Soccer Engine
 
 [![CI](https://github.com/najgos/Paper-Soccer-Engine/actions/workflows/ci.yml/badge.svg)](https://github.com/najgos/Paper-Soccer-Engine/actions/workflows/ci.yml)
 
