@@ -1,7 +1,7 @@
-"""Proces grający: prowadzi naraz kilkadziesiąt partii sieci z samą sobą.
+"""Self-play process: plays dozens of games of the network against itself at once.
 
-Nie ładuje torch — o ocenę pozycji prosi serwer GPU przez kolejkę.
-Każda skończona partia trafia do serwera (który zapisuje ją na dysk i uczy na niej sieć).
+It does not load torch — it asks the GPU server for position evaluations through a queue.
+Every finished game goes to the server (which saves it to disk and trains the network on it).
 """
 
 import queue
@@ -16,7 +16,7 @@ from .mcts import Tree, add_dirichlet_noise, expand, run_search
 
 
 def lower_priority():
-    """Obniża priorytet procesu, żeby komputer dało się normalnie używać podczas treningu."""
+    """Lowers the process priority so the computer stays usable during training."""
     try:
         import ctypes
 
@@ -28,7 +28,7 @@ def lower_priority():
 
 
 class ParentWatch:
-    """Jeśli program główny zniknie (np. awaria okna), proces sam się zatrzymuje (z zapisem)."""
+    """If the main program disappears (e.g. the window crashes), the process stops by itself (with a save)."""
 
     def __init__(self, stop_ev):
         import multiprocessing as mp
@@ -46,7 +46,7 @@ class ParentWatch:
 
 
 class RemoteEvaluator:
-    """Ewaluator, który wysyła pozycje do serwera GPU i czeka na odpowiedź."""
+    """Evaluator that sends positions to the GPU server and waits for the answer."""
 
     def __init__(self, cid, tag, req_q, resp_q, stop_ev):
         self.cid, self.tag = cid, tag
@@ -67,7 +67,7 @@ class RemoteEvaluator:
 
 
 class Slot:
-    """Jedna partia prowadzona przez proces grający."""
+    """One game played by a self-play process."""
 
     def __init__(self):
         self.reset()
@@ -111,7 +111,7 @@ def worker_main(wid, settings, req_q, resp_q, game_q, live_q, stop_ev):
 
     try:
         while not stop_ev.is_set():
-            # 1. Korzenie bez oceny oceniamy jedną paczką i dodajemy szum Dirichleta (eksploracja).
+            # 1. Evaluate unexpanded roots in one batch and add Dirichlet noise (exploration).
             need = [s for s in slots if not s.tree.root.expanded and len(s.tree.root.legal) > 1]
             if need:
                 priors, vals = ev([s.tree.root.state for s in need])
@@ -121,7 +121,7 @@ def worker_main(wid, settings, req_q, resp_q, game_q, live_q, stop_ev):
                 if not s.noised and s.tree.root.expanded:
                     add_dirichlet_noise(s.tree.root, alpha, eps, rng)
                     s.noised = True
-            # 2. Symulacje we wszystkich partiach, które mają wybór (więcej niż 1 ruch).
+            # 2. Simulations in all games that have a choice (more than 1 move).
             search = []
             for s in slots:
                 if len(s.tree.root.legal) > 1:
@@ -130,11 +130,11 @@ def worker_main(wid, settings, req_q, resp_q, game_q, live_q, stop_ev):
             run_search(search, evaluators, c_puct=c_puct, should_stop=stop_ev.is_set, on_round=send_live)
             if stop_ev.is_set():
                 break
-            # 3. Każda partia wykonuje jeden krok.
+            # 3. Every game plays one step.
             for i, s in enumerate(slots):
                 r = s.tree.root
                 if len(r.legal) == 1:
-                    d = r.legal[0]  # ruch wymuszony: bez zapisu do nauki
+                    d = r.legal[0]  # forced move: not recorded for learning
                 else:
                     pi = np.array(s.tree.visit_policy(), np.float32)
                     s.planes.append(encode(r.state))

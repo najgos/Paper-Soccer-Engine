@@ -1,7 +1,7 @@
-"""Mecze kontrolne: nowa wersja sieci kontra poprzednia i kontra prosty silnik.
+"""Evaluation matches: the new network version against the previous one and against the simple engine.
 
-Uruchamiane automatycznie po zapisaniu każdej nowej wersji. Wynik meczu
-z poprzednią wersją przelicza się na Elo (v0 = 0 Elo).
+Started automatically after every new version is saved. The score against
+the previous version is converted to Elo (v0 = 0 Elo).
 """
 
 import math
@@ -15,7 +15,7 @@ from .selfplay import ParentWatch, RemoteEvaluator, lower_priority
 
 
 def play_match(tag_a, tag_b, games, sims_a, sims_b, evaluators, stop_ev, rng, random_steps=4, watch=None):
-    """Rozgrywa `games` partii A kontra B (na zmianę strony). Zwraca wynik A w zakresie 0..1."""
+    """Plays `games` games of A against B (alternating sides). Returns A's score in 0..1."""
     matches = []
     for g in range(games):
         side_a = P1 if g % 2 == 0 else P2
@@ -77,7 +77,7 @@ def eval_main(cid, settings, req_q, resp_q, game_q, eval_q, stop_ev):
                 v, "base", n, sims, settings["baseline_sims"], evaluators, stop_ev, rng, watch=watch
             )
             if s_prev is None or s_base is None or stop_ev.is_set():
-                break  # przerwane — mecz zostanie powtórzony po wznowieniu
+                break  # interrupted — the match will be replayed after a resume
             game_q.put(("eval", v, s_prev, s_base))
     finally:
         game_q.put(("bye", cid))

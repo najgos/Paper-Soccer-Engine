@@ -1,7 +1,7 @@
 [project]
 name = "pilkaai"
 version = "0.1.0"
-description = "Piłkarzyki (paper soccer) z siecią neuronową w stylu AlphaZero"
+description = "Paper soccer engine with an AlphaZero-style neural network"
 requires-python = ">=3.11"
 
 [tool.ruff]
@@ -11,20 +11,20 @@ extend-exclude = ["data", ".venv"]
 
 [tool.ruff.lint]
 select = [
-  "F",       # pyflakes: niezdefiniowane nazwy, nieużywane importy i zmienne
-  "E", "W",  # pycodestyle: podstawowy styl
-  "B",       # bugbear: typowe pułapki (zmienna pętli w lambdzie, mutowalne argumenty domyślne)
-  "I",       # kolejność importów
-  "UP",      # składnia Pythona 3.11
-  "NPY",     # przestarzałe funkcje numpy
-  "RUF",     # reguły ruffa
+  "F",       # pyflakes: undefined names, unused imports and variables
+  "E", "W",  # pycodestyle: basic style
+  "B",       # bugbear: common pitfalls (loop variable in a lambda, mutable default arguments)
+  "I",       # import order
+  "UP",      # Python 3.11 syntax
+  "NPY",     # deprecated numpy functions
+  "RUF",     # ruff's own rules
 ]
 ignore = [
-  "E501",                        # długość linii pilnuje formatter
-  "E741",                        # krótkie nazwy jak l, I są tu czytelne w kontekście
-  "RUF005",                      # a + [b] zamiast [*a, b]: czysto stylistyczne
-  "NPY002",                      # globalny np.random wystarcza (każdy proces ma własny stan)
-  "RUF001", "RUF002", "RUF003",  # „podejrzane” znaki Unicode: polskie teksty, —, ×, strzałki
+  "E501",                        # line length is handled by the formatter
+  "E741",                        # short names like l, I are readable in context here
+  "RUF005",                      # a + [b] instead of [*a, b]: purely stylistic
+  "NPY002",                      # global np.random is enough (each process has its own state)
+  "RUF001", "RUF002", "RUF003",  # "ambiguous" Unicode characters: —, ×, arrows
 ]
 
 [tool.ruff.format]

@@ -1,4 +1,4 @@
-"""Widżet planszy: rysuje boisko w stylu Kurnika, ruchy graczy, piłkę i podpowiedzi silnika."""
+"""Board widget: draws the field (green paper-soccer style), the players' moves, the ball and engine hints."""
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
@@ -13,7 +13,7 @@ PLAYER_COLORS = {P1: QColor(255, 214, 64), P2: QColor(120, 205, 255)}
 ARROW = QColor(255, 80, 60)
 PV_COLOR = QColor(255, 255, 255, 200)
 
-REASONS = {"goal": "gol", "own_goal": "gol samobójczy", "blocked": "zablokowany"}
+REASONS = {"goal": "goal", "own_goal": "own goal", "blocked": "blocked"}
 
 
 def player_name(p):
@@ -21,8 +21,8 @@ def player_name(p):
 
 
 class BoardWidget(QWidget):
-    moveClicked = Signal(int)  # kliknięty dozwolony kierunek
-    clicked = Signal()  # kliknięcie w planszę (np. wybór do podglądu)
+    moveClicked = Signal(int)  # clicked legal direction
+    clicked = Signal()  # click on the board (e.g. choosing it for the preview)
 
     def __init__(self, interactive=False, compact=False, parent=None):
         super().__init__(parent)
@@ -32,8 +32,8 @@ class BoardWidget(QWidget):
         self.dirs = []
         self.state = State()
         self.segments = []
-        self.arrows = {}  # kierunek -> waga 0..1
-        self.pv = []  # kroki najlepszego ruchu do narysowania
+        self.arrows = {}  # direction -> weight 0..1
+        self.pv = []  # steps of the best move to draw
         self.caption = ""
         self.banner = ""
         self.hover = None
@@ -41,7 +41,7 @@ class BoardWidget(QWidget):
         self.setMinimumSize(120, 160)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
-    # ---------- dane ----------
+    # ---------- data ----------
     def set_position(self, dirs):
         dirs = list(dirs)
         if dirs != self.dirs:
@@ -62,7 +62,7 @@ class BoardWidget(QWidget):
         self.banner = text
         self.update()
 
-    # ---------- geometria ----------
+    # ---------- geometry ----------
     def _geom(self):
         w, h = self.width(), self.height()
         top = 18 if self.caption else 0
@@ -76,7 +76,7 @@ class BoardWidget(QWidget):
         x, y = xy(p)
         return QPointF(x0 + x * cell, y0 + y * cell)
 
-    # ---------- rysowanie ----------
+    # ---------- painting ----------
     def paintEvent(self, _):
         qp = QPainter(self)
         qp.setRenderHint(QPainter.Antialiasing)
@@ -84,7 +84,7 @@ class BoardWidget(QWidget):
         g = self._geom()
         cell, x0, y0 = g
 
-        # kropki kratki
+        # grid dots
         qp.setPen(Qt.NoPen)
         qp.setBrush(DOT)
         r = max(1.0, cell * 0.035)
@@ -92,18 +92,18 @@ class BoardWidget(QWidget):
             for gy in range(-1, H + 1):
                 qp.drawEllipse(QPointF(x0 + gx * cell, y0 + gy * cell), r, r)
 
-        # banda
+        # border
         qp.setPen(QPen(LINE, max(2.0, cell * 0.07), Qt.SolidLine, Qt.SquareCap))
         for p, q in BORDER_EDGES:
             qp.drawLine(self._pt(p, g), self._pt(q, g))
 
-        # ruchy graczy
+        # players' moves
         width = max(1.5, cell * 0.07)
         for p, q, who in self.segments:
             qp.setPen(QPen(PLAYER_COLORS[who], width, Qt.SolidLine, Qt.RoundCap))
             qp.drawLine(self._pt(p, g), self._pt(q, g))
 
-        # podpisy bramek
+        # goal labels
         if not self.compact or cell > 18:
             f = QFont()
             f.setBold(True)
@@ -116,7 +116,7 @@ class BoardWidget(QWidget):
 
         ball = self._pt(self.state.ball, g)
 
-        # najlepszy ruch silnika (przerywana linia)
+        # the engine's best move (dashed line)
         if self.pv:
             path = QPainterPath(ball)
             p = self.state.ball
@@ -129,7 +129,7 @@ class BoardWidget(QWidget):
             qp.setPen(QPen(PV_COLOR, max(2.0, cell * 0.08), Qt.DashLine, Qt.RoundCap))
             qp.drawPath(path)
 
-        # strzałki: rozkład odwiedzin MCTS
+        # arrows: MCTS visit distribution
         if self.arrows:
             f = QFont()
             f.setPixelSize(max(8, int(cell * 0.28)))
@@ -148,7 +148,7 @@ class BoardWidget(QWidget):
                     qp.setPen(QColor(255, 255, 255))
                     qp.drawText(QPointF(end.x() + 3, end.y() - 3), f"{wgt * 100:.0f}%")
 
-        # dozwolone ruchy (gdy czekamy na kliknięcie)
+        # legal moves (when waiting for a click)
         if self.accept_input and not self.state.over:
             for d in self.state.legal_moves():
                 q = self._pt(NEIGHBOR[self.state.ball][d], g)
@@ -157,7 +157,7 @@ class BoardWidget(QWidget):
                 qp.setBrush(QColor(255, 255, 255, 120) if hl else Qt.NoBrush)
                 qp.drawEllipse(q, cell * 0.16, cell * 0.16)
 
-        # piłka
+        # ball
         qp.setPen(QPen(QColor(20, 20, 20), max(1.0, cell * 0.04)))
         qp.setBrush(QColor(255, 255, 255))
         br = max(3.0, cell * 0.17)
@@ -168,7 +168,7 @@ class BoardWidget(QWidget):
             qp.setPen(QPen(mover_color, max(1.5, cell * 0.06)))
             qp.drawEllipse(ball, br * 1.6, br * 1.6)
 
-        # podpis u góry
+        # caption at the top
         if self.caption:
             f = QFont()
             f.setPixelSize(12)
@@ -176,10 +176,10 @@ class BoardWidget(QWidget):
             qp.setPen(QColor(255, 255, 255))
             qp.drawText(QRectF(4, 0, self.width() - 8, 18), Qt.AlignLeft | Qt.AlignVCenter, self.caption)
 
-        # wynik / komunikat
+        # result / message
         text = self.banner
         if not text and self.state.over:
-            text = f"Wygrywa {player_name(self.state.winner)} ({REASONS.get(self.state.reason, '')})"
+            text = f"{player_name(self.state.winner)} wins ({REASONS.get(self.state.reason, '')})"
         if text:
             f = QFont()
             f.setBold(True)
@@ -191,7 +191,7 @@ class BoardWidget(QWidget):
             qp.drawText(rect, Qt.AlignCenter, text)
         qp.end()
 
-    # ---------- mysz ----------
+    # ---------- mouse ----------
     def _dir_at(self, pos):
         if self.state.over:
             return None

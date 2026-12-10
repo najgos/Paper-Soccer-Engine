@@ -1,17 +1,17 @@
-"""Przeszukiwanie drzewa Monte Carlo (MCTS) w wersji AlphaZero (PUCT).
+"""Monte Carlo tree search (MCTS), AlphaZero version (PUCT).
 
-Ważna cecha piłkarzyków: po odbiciu TEN SAM gracz gra dalej. Dlatego nie
-odwracamy znaku oceny "co poziom drzewa", tylko pamiętamy w każdym węźle,
-czyj jest ruch, i przy cofaniu wyniku (backup) liczymy ocenę z punktu
-widzenia gracza, który w danym węźle wybiera krok.
+An important feature of paper soccer: after a bounce THE SAME player moves again.
+So we do not flip the sign of the value "every tree level"; instead every node
+remembers whose move it is, and during backup the value is taken from the point
+of view of the player who chooses the step in that node.
 
-Ocena pozycji przychodzi z "ewaluatora" — funkcji, która dostaje listę stanów
-i zwraca (priory dla 8 rzeczywistych kierunków, ocenę dla gracza na ruchu).
-Może to być sieć (lokalnie albo przez serwer GPU) albo prosta heurystyka.
+Position evaluations come from an "evaluator" — a function that takes a list of
+states and returns (priors for the 8 actual directions, value for the player to move).
+It can be the network (in-process or via the GPU server) or a simple heuristic.
 
-Wiele drzew (np. 48 partii naraz) jest przeszukiwanych równolegle: w każdej
-rundzie z każdego drzewa wybieramy liść, wszystkie liście oceniamy jednym
-wywołaniem sieci (duża paczka = szybciej na GPU), potem cofamy wyniki.
+Many trees (e.g. 48 games at once) are searched in parallel: in every round
+we pick a leaf from every tree, evaluate all leaves with one network call
+(a big batch = faster on the GPU), then back the results up.
 """
 
 import math
@@ -47,16 +47,16 @@ class Node:
         self.N = [0] * k
         self.W = [0.0] * k
         self.children = [None] * k
-        self.n = 0  # suma odwiedzin dzieci
-        self.v = 0.0  # ocena sieci dla gracza na ruchu w tym węźle
+        self.n = 0  # sum of the children's visits
+        self.v = 0.0  # network value for the player to move in this node
         self.expanded = False
 
     def terminal_z(self):
-        """Wynik końcowy z punktu widzenia gracza #1 (+1 wygrana P1, -1 wygrana P2)."""
+        """Final result from player #1's point of view (+1 P1 wins, -1 P2 wins)."""
         return 1.0 if self.state.winner == P1 else -1.0
 
     def q_value(self):
-        """Średnia ocena węzła z punktu widzenia gracza na ruchu."""
+        """Mean value of the node from the point of view of the player to move."""
         if self.terminal:
             z = self.terminal_z()
             return z if self.to_play == P1 else -z
@@ -81,7 +81,7 @@ def add_dirichlet_noise(node, alpha, eps, rng=random):
 
 
 def select(root, c_puct, fpu_reduction):
-    """Schodzi od korzenia do liścia, dodając 'wirtualną przegraną' na ścieżce."""
+    """Descends from the root to a leaf, adding a 'virtual loss' along the path."""
     node = root
     path = []
     while node.expanded and not node.terminal:
@@ -110,7 +110,7 @@ def select(root, c_puct, fpu_reduction):
 
 
 def backup(path, z_p1):
-    """Cofa wynik z_p1 (punkt widzenia gracza #1) po ścieżce i zdejmuje wirtualną przegraną."""
+    """Backs the result z_p1 (player #1's point of view) up the path and removes the virtual loss."""
     for node, i in path:
         node.W[i] += (z_p1 if node.to_play == P1 else -z_p1) + VIRTUAL_LOSS
 
@@ -123,12 +123,12 @@ def cancel(path):
 
 
 class Tree:
-    """Drzewo przeszukiwania dla jednej partii. Korzeń można przesuwać po wykonanym kroku."""
+    """Search tree for one game. The root can be moved forward after a step is played."""
 
     def __init__(self, state, key="cur"):
         self.root = Node(state.copy())
-        self.key = key  # który ewaluator ocenia to drzewo
-        self.target = 0  # do ilu odwiedzin korzenia szukamy
+        self.key = key  # which evaluator evaluates this tree
+        self.target = 0  # search until the root has this many visits
 
     def advance(self, d):
         r = self.root
@@ -141,7 +141,7 @@ class Tree:
         self.root = child
 
     def visit_policy(self):
-        """Rozkład odwiedzin korzenia jako lista 8 liczb (kierunki rzeczywiste)."""
+        """Root visit distribution as a list of 8 numbers (actual directions)."""
         pol = [0.0] * 8
         r = self.root
         tot = sum(r.N)
@@ -165,7 +165,7 @@ class Tree:
         return rng.choices(r.legal, weights=w)[0]
 
     def stats(self):
-        """Statystyki kierunków w korzeniu: [(kierunek, udział odwiedzin, Q dla gracza na ruchu, prior)]."""
+        """Root direction statistics: [(direction, visit share, Q for the player to move, prior)]."""
         r = self.root
         tot = sum(r.N) or 1
         out = []
@@ -176,7 +176,7 @@ class Tree:
         return out
 
     def pv(self, max_len=40):
-        """Główny wariant: kolejne najczęściej odwiedzane kroki."""
+        """Principal variation: the most visited steps in turn."""
         dirs = []
         node = self.root
         while node is not None and node.expanded and not node.terminal and node.n > 0 and len(dirs) < max_len:
@@ -188,7 +188,7 @@ class Tree:
         return dirs
 
     def best_full_move(self):
-        """Najlepszy pełny ruch gracza na ruchu: kroki z PV, dopóki trwa jego tura."""
+        """Best full move of the player to move: PV steps while their turn lasts."""
         me = self.root.to_play
         s = self.root.state.copy()
         out = []
@@ -203,9 +203,9 @@ class Tree:
 def run_search(
     trees, evaluators, c_puct=1.5, fpu_reduction=0.2, leaves_per_tree=1, should_stop=None, on_round=None
 ):
-    """Prowadzi symulacje we wszystkich drzewach, aż każde osiągnie tree.target odwiedzin korzenia.
+    """Runs simulations in all trees until each reaches tree.target root visits.
 
-    evaluators: słownik klucz -> funkcja(states) -> (priory, oceny).
+    evaluators: dict key -> function(states) -> (priors, values).
     """
     while True:
         active = [t for t in trees if not t.root.terminal and (t.root.n < t.target or not t.root.expanded)]
@@ -224,7 +224,7 @@ def run_search(
                     break
                 seen.add(id(leaf))
                 pending.setdefault(t.key, []).append((path, leaf))
-                if not path:  # korzeń jeszcze nie oceniony — najpierw on
+                if not path:  # root not evaluated yet — evaluate it first
                     break
         for key, items in pending.items():
             priors, values = evaluators[key]([leaf.state for _, leaf in items])
@@ -232,7 +232,7 @@ def run_search(
                 if not leaf.expanded:
                     expand(leaf, pr, v)
                 else:
-                    v = leaf.v  # ten sam liść oceniony dwa razy w jednej rundzie
+                    v = leaf.v  # the same leaf evaluated twice in one round
                 backup(path, v if leaf.to_play == P1 else -v)
         if on_round is not None:
             on_round()

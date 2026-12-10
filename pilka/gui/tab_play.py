@@ -1,4 +1,4 @@
-"""Zakładka Graj: partia człowiek kontra silnik."""
+"""Play tab: a game of a human against the engine."""
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
@@ -26,13 +26,13 @@ class PlayTab(QWidget):
         super().__init__(parent)
         self.runner = EngineRunner()
         self.runner.finished.connect(self._on_finished)
-        self.runner.error.connect(lambda t: QMessageBox.warning(self, "Błąd silnika", t))
+        self.runner.error.connect(lambda t: QMessageBox.warning(self, "Engine error", t))
         self.jobs = {}
         self.dirs = []
         self.user_side = P1
         self.phase = "idle"
-        self.before = None  # szanse gracza przed jego ruchem (%)
-        self.await_after = False  # czy czekamy na ocenę po ruchu gracza
+        self.before = None  # the player's chances before their move (%)
+        self.await_after = False  # whether we are waiting for the evaluation after the player's move
         self.engine_first_step = True
 
         self.board = BoardWidget(interactive=True)
@@ -40,20 +40,20 @@ class PlayTab(QWidget):
         self.board.moveClicked.connect(self.user_step)
 
         side = QVBoxLayout()
-        g = QGroupBox("Ustawienia partii")
+        g = QGroupBox("Game settings")
         gl = QVBoxLayout(g)
         self.side_combo = QComboBox()
         self.side_combo.addItems(
-            ["Gram jako #1 (zaczynam, bronię dolnej bramki)", "Gram jako #2 (silnik zaczyna)"]
+            ["I play as #1 (I start, defending the bottom goal)", "I play as #2 (the engine starts)"]
         )
         gl.addWidget(self.side_combo)
         row = QHBoxLayout()
         self.engine_combo = QComboBox()
         refresh = QPushButton("↻")
         refresh.setFixedWidth(32)
-        refresh.setToolTip("Odśwież listę wersji sieci")
+        refresh.setToolTip("Refresh the list of network versions")
         refresh.clicked.connect(lambda: fill_engine_combo(self.engine_combo, self.engine_combo.currentData()))
-        row.addWidget(QLabel("Przeciwnik:"))
+        row.addWidget(QLabel("Opponent:"))
         row.addWidget(self.engine_combo, 1)
         row.addWidget(refresh)
         gl.addLayout(row)
@@ -64,20 +64,20 @@ class PlayTab(QWidget):
         self.time_slider.valueChanged.connect(self._time_changed)
         gl.addWidget(self.time_lbl)
         gl.addWidget(self.time_slider)
-        self.feedback_cb = QCheckBox("Oceniaj moje ruchy")
+        self.feedback_cb = QCheckBox("Rate my moves")
         self.feedback_cb.setChecked(True)
         gl.addWidget(self.feedback_cb)
         row = QHBoxLayout()
-        b_new = QPushButton("Nowa gra")
+        b_new = QPushButton("New game")
         b_new.clicked.connect(self.new_game)
-        b_rev = QPushButton("Rewanż (zmiana stron)")
+        b_rev = QPushButton("Rematch (swap sides)")
         b_rev.clicked.connect(self.rematch)
         row.addWidget(b_new)
         row.addWidget(b_rev)
         gl.addLayout(row)
         side.addWidget(g)
 
-        self.status = QLabel("Kliknij „Nowa gra”.")
+        self.status = QLabel("Click “New game”.")
         self.status.setStyleSheet("font-size: 16px; font-weight: bold;")
         self.status.setWordWrap(True)
         side.addWidget(self.status)
@@ -85,7 +85,7 @@ class PlayTab(QWidget):
         self.feedback.setWordWrap(True)
         self.feedback.setStyleSheet("font-size: 14px;")
         side.addWidget(self.feedback)
-        side.addWidget(QLabel("Przebieg partii:"))
+        side.addWidget(QLabel("Game record:"))
         self.turns = QListWidget()
         side.addWidget(self.turns, 1)
 
@@ -103,9 +103,9 @@ class PlayTab(QWidget):
         return self.time_slider.value() / 10.0
 
     def _time_changed(self):
-        self.time_lbl.setText(f"Czas namysłu silnika: {self.think_time():.1f} s na ruch")
+        self.time_lbl.setText(f"Engine thinking time: {self.think_time():.1f} s per move")
 
-    # ---------- przebieg partii ----------
+    # ---------- game flow ----------
     def rematch(self):
         self.side_combo.setCurrentIndex(1 - self.side_combo.currentIndex())
         self.new_game()
@@ -117,7 +117,7 @@ class PlayTab(QWidget):
         try:
             self.runner.set_engine(key)
         except Exception as e:
-            QMessageBox.warning(self, "Silnik", f"Nie udało się wczytać silnika: {e}")
+            QMessageBox.warning(self, "Engine", f"Could not load the engine: {e}")
             return
         self.user_side = P1 if self.side_combo.currentIndex() == 0 else P2
         self.dirs = []
@@ -143,7 +143,7 @@ class PlayTab(QWidget):
             self.phase = "user"
             self.board.accept_input = True
             self.board.update()
-            self.status.setText(f"Twój ruch ({player_name(self.user_side)})")
+            self.status.setText(f"Your move ({player_name(self.user_side)})")
             if self.feedback_cb.isChecked():
                 self.before = None
                 job = self.runner.start(self.dirs, max_time=max(1.0, self.think_time()))
@@ -152,7 +152,7 @@ class PlayTab(QWidget):
             self.phase = "engine"
             self.board.accept_input = False
             self.board.update()
-            self.status.setText("Silnik myśli…")
+            self.status.setText("Engine is thinking…")
             self.engine_first_step = True
             self._engine_step()
 
@@ -191,7 +191,7 @@ class PlayTab(QWidget):
         if self.phase != "user":
             return
         if self.runner.busy():
-            self.runner.stop()  # kończy wstępną ocenę; wynik przyjdzie sygnałem
+            self.runner.stop()  # ends the preliminary evaluation; the result arrives as a signal
         self.dirs.append(d)
         self._refresh()
         s = self.board.state
@@ -203,7 +203,7 @@ class PlayTab(QWidget):
         elif s.to_play == self.user_side:
             self.board.accept_input = True
             self.board.update()
-            self.status.setText(f"Odbicie — grasz dalej ({player_name(self.user_side)})")
+            self.status.setText(f"Bounce — you move again ({player_name(self.user_side)})")
         else:
             self.await_after = self.feedback_cb.isChecked()
             self._next_turn()
@@ -211,17 +211,17 @@ class PlayTab(QWidget):
     def _show_feedback(self, after):
         self.await_after = False
         if self.before is None:
-            self.feedback.setText(f"Twoje szanse po ruchu: {after:.0f}%")
+            self.feedback.setText(f"Your chances after the move: {after:.0f}%")
             return
         diff = after - self.before
         if diff <= -15:
-            verdict, color = "błąd", "#d32f2f"
+            verdict, color = "blunder", "#d32f2f"
         elif diff <= -6:
-            verdict, color = "niedokładność", "#ef6c00"
+            verdict, color = "inaccuracy", "#ef6c00"
         else:
-            verdict, color = "dobry ruch", "#2e7d32"
+            verdict, color = "good move", "#2e7d32"
         self.feedback.setText(
-            f"Twój ruch: szanse {self.before:.0f}% → {after:.0f}% "
+            f"Your move: chances {self.before:.0f}% → {after:.0f}% "
             f"({diff:+.0f}) — <span style='color:{color}'><b>{verdict}</b></span>"
         )
 
@@ -231,7 +231,7 @@ class PlayTab(QWidget):
         self.board.update()
         s = self.board.state
         won = s.winner == self.user_side
-        self.status.setText(("Wygrałeś! 🎉" if won else "Przegrałeś.") + f"  ({REASONS[s.reason]})")
+        self.status.setText(("You won! 🎉" if won else "You lost.") + f"  ({REASONS[s.reason]})")
 
     def shutdown(self):
         self.phase = "idle"

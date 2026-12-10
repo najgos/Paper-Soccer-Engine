@@ -1,4 +1,4 @@
-"""Główne okno programu PilkaAI."""
+"""PilkaAI main window."""
 
 import os
 import sys
@@ -17,13 +17,13 @@ class SavingDialog(QDialog):
         self.setWindowTitle("PilkaAI")
         self.setModal(True)
         lay = QVBoxLayout(self)
-        lay.addWidget(QLabel("Zatrzymuję trening i zapisuję postęp…\nTo potrwa kilka–kilkanaście sekund."))
+        lay.addWidget(QLabel("Stopping training and saving progress…\nThis takes a few seconds."))
 
 
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("PilkaAI — piłkarzyki z siecią neuronową")
+        self.setWindowTitle("PilkaAI — paper soccer with a neural network")
         icon = os.path.join(config.ROOT, "pilka", "gui", "icon.ico")
         if os.path.exists(icon):
             self.setWindowIcon(QIcon(icon))
@@ -35,9 +35,9 @@ class MainWindow(QMainWindow):
         self.training = TrainingTab()
         self.analysis = AnalysisTab()
         self.play = PlayTab()
-        self.tabs.addTab(self.training, "Trening")
-        self.tabs.addTab(self.analysis, "Analiza")
-        self.tabs.addTab(self.play, "Graj")
+        self.tabs.addTab(self.training, "Training")
+        self.tabs.addTab(self.analysis, "Analysis")
+        self.tabs.addTab(self.play, "Play")
         self.setCentralWidget(self.tabs)
 
     def closeEvent(self, e):
@@ -68,7 +68,7 @@ def _excepthook(etype, value, tb):
     except OSError:
         pass
     if QApplication.instance() is not None:
-        QMessageBox.critical(None, "Błąd PilkaAI", text[-3000:])
+        QMessageBox.critical(None, "PilkaAI error", text[-3000:])
 
 
 def main():

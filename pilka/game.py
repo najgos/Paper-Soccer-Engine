@@ -1,45 +1,45 @@
-"""Reguły piłkarzyków (paper soccer) w wariancie z Kurnika.
+"""Paper soccer rules (8 x 10 field, goals 2 wide).
 
-Układ współrzędnych (punkty kratki):
-    x = 0..8   (boisko ma 8 kratek szerokości, więc 9 punktów)
-    y = 0..12  gdzie:
-        y = 0       tylna linia GÓRNEJ bramki (punkty x = 3, 4, 5)
-        y = 1..11   boisko (10 kratek długości, więc 11 punktów)
-        y = 12      tylna linia DOLNEJ bramki (punkty x = 3, 4, 5)
+Coordinate system (grid points):
+    x = 0..8   (the field is 8 squares wide, so 9 points)
+    y = 0..12  where:
+        y = 0       back line of the TOP goal (points x = 3, 4, 5)
+        y = 1..11   the field (10 squares long, so 11 points)
+        y = 12      back line of the BOTTOM goal (points x = 3, 4, 5)
 
-Gracz #1 (P1) broni dolnej bramki i atakuje w górę, gracz #2 (P2) odwrotnie.
-Gracz #1 zaczyna. Piłka startuje na środku (4, 6).
+Player #1 (P1) defends the bottom goal and attacks upwards, player #2 (P2) the other way.
+Player #1 starts. The ball starts in the centre (4, 6).
 
-Zasady:
-  * ruch o jeden punkt w jednym z 8 kierunków,
-  * nie wolno iść po bandzie (linie boiska i ściany bramki) ani po odcinku,
-    który już jest narysowany,
-  * jeśli piłka trafi w punkt, w którym już coś było (koniec narysowanego
-    odcinka albo banda), ten sam gracz rusza się jeszcze raz (odbicie),
-  * piłka na tylnej linii bramki = gol; gol w bramce przeciwnika wygrywa,
-    gol samobójczy przegrywa,
-  * gracz, który musi się ruszyć, a nie ma żadnego dozwolonego ruchu, przegrywa.
+Rules:
+  * a step moves the ball one point in one of 8 directions,
+  * you may not move along the border (field lines and goal walls) or along
+    a segment that has already been drawn,
+  * if the ball lands on a point that was already touched (the end of a drawn
+    segment or the border), the same player moves again (a bounce),
+  * the ball on a goal's back line is a goal; a goal in the opponent's goal wins,
+    an own goal loses,
+  * a player who has to move but has no legal move loses.
 
-Kod nie używa numpy ani torch, żeby był szybki do kopiowania w MCTS
-i żeby procesy grające nie musiały ładować ciężkich bibliotek.
+The code does not use numpy or torch, so states are cheap to copy in MCTS
+and the self-play processes do not have to load heavy libraries.
 """
 
-W = 9  # liczba punktów w poziomie
-H = 13  # liczba punktów w pionie (z liniami bramek)
+W = 9  # number of points horizontally
+H = 13  # number of points vertically (including goal lines)
 NPOINTS = W * H
 FIELD_TOP, FIELD_BOTTOM = 1, 11
 GOAL_X = (3, 4, 5)
 TOP_GOAL_Y, BOTTOM_GOAL_Y = 0, 12
 
-P1, P2 = 0, 1  # P1 = gracz #1 (dół, zaczyna), P2 = gracz #2 (góra)
+P1, P2 = 0, 1  # P1 = player #1 (bottom, starts), P2 = player #2 (top)
 
-# Kierunki: 0=N (w górę), potem zgodnie z ruchem wskazówek zegara.
+# Directions: 0=N (up), then clockwise.
 DIRS = ((0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1))
 DIR_NAMES = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
 DIR_ARROWS = ("↑", "↗", "→", "↘", "↓", "↙", "←", "↖")
 OPPOSITE = tuple((d + 4) % 8 for d in range(8))
-FLIP_V = (4, 3, 2, 1, 0, 7, 6, 5)  # odbicie góra-dół (zamiana stron graczy)
-FLIP_H = (0, 7, 6, 5, 4, 3, 2, 1)  # odbicie lustrzane lewo-prawo
+FLIP_V = (4, 3, 2, 1, 0, 7, 6, 5)  # top-bottom flip (swaps the players' sides)
+FLIP_H = (0, 7, 6, 5, 4, 3, 2, 1)  # left-right mirror
 
 
 def idx(x, y):
@@ -54,34 +54,34 @@ CENTER = idx(4, 6)
 
 
 def is_point(x, y):
-    """Czy (x, y) jest punktem, na którym może stanąć piłka."""
+    """Whether (x, y) is a point the ball can stand on."""
     if 0 <= x <= 8 and FIELD_TOP <= y <= FIELD_BOTTOM:
         return True
     return x in GOAL_X and y in (TOP_GOAL_Y, BOTTOM_GOAL_Y)
 
 
 def _square_in_area(sx, sy):
-    """Czy kratka o lewym górnym rogu (sx, sy) należy do pola gry (boisko lub bramka)."""
+    """Whether the square with top-left corner (sx, sy) belongs to the playing area (field or goal)."""
     if 0 <= sx <= 7 and FIELD_TOP <= sy <= FIELD_BOTTOM - 1:
         return True
     return sx in (3, 4) and sy in (TOP_GOAL_Y, BOTTOM_GOAL_Y - 1)
 
 
 def _edge_kind(x, y, d):
-    """Rodzaj odcinka z (x, y) w kierunku d: 'play' (można grać), 'border' (banda) albo None."""
+    """Kind of the segment from (x, y) in direction d: 'play' (playable), 'border' or None."""
     dx, dy = DIRS[d]
     nx, ny = x + dx, y + dy
     if not (is_point(x, y) and is_point(nx, ny)):
         return None
     if dx != 0 and dy != 0:
-        # Skos: przecina dokładnie jedną kratkę, musi ona należeć do pola gry.
+        # Diagonal: crosses exactly one square, which must belong to the playing area.
         return "play" if _square_in_area(min(x, nx), min(y, ny)) else None
     if dy == 0:
-        # Odcinek poziomy: kratki nad nim i pod nim.
+        # Horizontal segment: the squares above and below it.
         sx = min(x, nx)
         sides = _square_in_area(sx, y - 1) + _square_in_area(sx, y)
     else:
-        # Odcinek pionowy: kratki po lewej i po prawej.
+        # Vertical segment: the squares to the left and right of it.
         sy = min(y, ny)
         sides = _square_in_area(x - 1, sy) + _square_in_area(x, sy)
     if sides == 2:
@@ -92,10 +92,10 @@ def _edge_kind(x, y, d):
 
 
 def _build_tables():
-    neighbor = []  # neighbor[p][d] = punkt docelowy albo -1
-    static_mask = []  # bity kierunków, w które w ogóle wolno grać z punktu p
-    border_point = []  # 1 jeśli punkt leży na bandzie
-    border_edges = []  # lista odcinków bandy (do rysowania)
+    neighbor = []  # neighbor[p][d] = target point or -1
+    static_mask = []  # bits of directions that are playable from point p at all
+    border_point = []  # 1 if the point lies on the border
+    border_edges = []  # list of border segments (for drawing)
     for p in range(NPOINTS):
         x, y = xy(p)
         row, mask, on_border = [], 0, 0
@@ -120,21 +120,21 @@ def _build_tables():
 
 NEIGHBOR, STATIC_MASK, BORDER_POINTS, BORDER_EDGES = _build_tables()
 VALID_POINTS = bytes(1 if is_point(*xy(p)) else 0 for p in range(NPOINTS))
-# Dla każdej 8-bitowej maski: lista kierunków z ustawionym bitem.
+# For every 8-bit mask: the list of directions whose bit is set.
 BITS_TO_DIRS = tuple(tuple(d for d in range(8) if m >> d & 1) for m in range(256))
 
 
 class State:
-    """Pozycja w grze. Kopiowanie jest tanie (dwa bytearray po 117 bajtów)."""
+    """A game position. Copying is cheap (two bytearrays of 117 bytes)."""
 
     __slots__ = ("ball", "reason", "steps", "to_play", "touched", "used", "winner")
 
     def __init__(self):
-        self.used = bytearray(NPOINTS)  # bity kierunków już narysowanych odcinków
-        self.touched = bytearray(BORDER_POINTS)  # punkty, od których piłka się odbija
+        self.used = bytearray(NPOINTS)  # direction bits of already drawn segments
+        self.touched = bytearray(BORDER_POINTS)  # points the ball bounces off
         self.ball = CENTER
         self.to_play = P1
-        self.winner = None  # None, P1 albo P2
+        self.winner = None  # None, P1 or P2
         self.reason = None  # 'goal', 'own_goal', 'blocked'
         self.steps = 0
 
@@ -165,9 +165,9 @@ class State:
         return self.winner is None and bool(self.legal_mask() >> d & 1)
 
     def play(self, d):
-        """Wykonuje krok w kierunku d. Zwraca True, jeśli było odbicie (ten sam gracz gra dalej)."""
+        """Makes a step in direction d. Returns True on a bounce (the same player moves again)."""
         if not self.is_legal(d):
-            raise ValueError(f"Niedozwolony ruch {DIR_NAMES[d]} z punktu {xy(self.ball)}")
+            raise ValueError(f"Illegal move {DIR_NAMES[d]} from point {xy(self.ball)}")
         p = self.ball
         q = NEIGHBOR[p][d]
         self.used[p] |= 1 << d
@@ -186,7 +186,7 @@ class State:
         if not bounce:
             self.to_play = 1 - mover
         if not self.legal_mask():
-            # Gracz, który ma się ruszyć, jest zablokowany i przegrywa.
+            # The player who has to move is blocked and loses.
             self.winner = 1 - self.to_play
             self.reason = "blocked"
         return bounce
@@ -196,7 +196,7 @@ class State:
 
 
 def target_dir(p, q):
-    """Kierunek z punktu p do sąsiedniego punktu q albo None."""
+    """Direction from point p to the neighbouring point q, or None."""
     for d in range(8):
         if NEIGHBOR[p][d] == q:
             return d
@@ -204,7 +204,7 @@ def target_dir(p, q):
 
 
 def replay(dirs):
-    """Odtwarza partię z listy kierunków. Zwraca (stan, odcinki[(p, q, gracz)])."""
+    """Replays a game from a list of directions. Returns (state, segments[(p, q, player)])."""
     s = State()
     segments = []
     for d in dirs:
@@ -215,18 +215,18 @@ def replay(dirs):
 
 
 def dirs_to_text(dirs):
-    """Zapis partii jako ciąg cyfr kierunków 0-7 (0=↑, 1=↗, ... zgodnie z zegarem)."""
+    """A game record as a string of direction digits 0-7 (0=↑, 1=↗, ... clockwise)."""
     return "".join(str(d) for d in dirs)
 
 
 def text_to_dirs(text):
     dirs = [int(c) for c in text if c in "01234567"]
-    replay(dirs)  # sprawdza poprawność, rzuca ValueError przy złym ruchu
+    replay(dirs)  # validates the record, raises ValueError on an illegal move
     return dirs
 
 
 def split_into_turns(dirs):
-    """Dzieli listę kroków na pełne ruchy (tury) graczy: [(gracz, [kroki]), ...]."""
+    """Splits a list of steps into the players' full moves (turns): [(player, [steps]), ...]."""
     s = State()
     turns = []
     for d in dirs:
@@ -235,5 +235,5 @@ def split_into_turns(dirs):
         turns[-1][1].append(d)
         bounce = s.play(d)
         if not bounce:
-            turns[-1][2] = True  # tura zakończona
+            turns[-1][2] = True  # turn finished
     return [(t[0], t[1]) for t in turns]

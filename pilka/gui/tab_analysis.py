@@ -1,4 +1,4 @@
-"""Zakładka Analiza: budujesz pozycję klikając ruchy, silnik pokazuje najlepszy ruch i ocenę."""
+"""Analysis tab: build a position by clicking moves; the engine shows the best move and the evaluation."""
 
 import os
 import time
@@ -37,41 +37,41 @@ class AnalysisTab(QWidget):
         self.runner = EngineRunner()
         self.runner.progress.connect(self._on_info)
         self.runner.finished.connect(self._on_info)
-        self.runner.error.connect(lambda t: QMessageBox.warning(self, "Błąd silnika", t))
+        self.runner.error.connect(lambda t: QMessageBox.warning(self, "Engine error", t))
         self.cur_job = None
 
         self.board = BoardWidget(interactive=True)
         self.board.moveClicked.connect(self.play)
 
         side = QVBoxLayout()
-        # silnik
-        eg = QGroupBox("Silnik")
+        # engine
+        eg = QGroupBox("Engine")
         el = QVBoxLayout(eg)
         row = QHBoxLayout()
         self.engine_combo = QComboBox()
         self.engine_combo.currentIndexChanged.connect(self._engine_changed)
         refresh = QPushButton("↻")
-        refresh.setToolTip("Odśwież listę wersji sieci")
+        refresh.setToolTip("Refresh the list of network versions")
         refresh.setFixedWidth(32)
         refresh.clicked.connect(self.refresh_engines)
         row.addWidget(self.engine_combo, 1)
         row.addWidget(refresh)
         el.addLayout(row)
-        self.analyze_btn = QPushButton("▶ Analizuj")
+        self.analyze_btn = QPushButton("▶ Analyse")
         self.analyze_btn.setCheckable(True)
         self.analyze_btn.toggled.connect(self._toggle_analysis)
         el.addWidget(self.analyze_btn)
         self.lbl_move = QLabel()
-        self.lbl_eval = QLabel("Ocena: —")
-        self.lbl_best = QLabel("Najlepszy ruch: —")
-        self.lbl_sims = QLabel("Symulacje: —")
+        self.lbl_eval = QLabel("Evaluation: —")
+        self.lbl_best = QLabel("Best move: —")
+        self.lbl_sims = QLabel("Simulations: —")
         for l in (self.lbl_move, self.lbl_eval, self.lbl_best, self.lbl_sims):
             l.setTextInteractionFlags(Qt.TextSelectableByMouse)
             el.addWidget(l)
         self.lbl_best.setStyleSheet("font-size: 15px; font-weight: bold;")
         self.lbl_eval.setStyleSheet("font-size: 14px;")
         self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["Krok", "Odwiedziny", "Szansa", "Sieć"])
+        self.table.setHorizontalHeaderLabels(["Step", "Visits", "Chance", "Network"])
         self.table.verticalHeader().setVisible(False)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
@@ -79,11 +79,11 @@ class AnalysisTab(QWidget):
         el.addWidget(self.table)
         side.addWidget(eg)
 
-        # pozycja
-        pg = QGroupBox("Pozycja")
+        # position
+        pg = QGroupBox("Position")
         pl = QVBoxLayout(pg)
         row = QHBoxLayout()
-        for text, fn in (("Nowa", self.new), ("◀ Cofnij", self.undo), ("Ponów ▶", self.redo_step)):
+        for text, fn in (("New", self.new), ("◀ Undo", self.undo), ("Redo ▶", self.redo_step)):
             b = QPushButton(text)
             b.clicked.connect(fn)
             row.addWidget(b)
@@ -91,16 +91,16 @@ class AnalysisTab(QWidget):
         self.turns = QListWidget()
         self.turns.itemClicked.connect(self._jump_to_turn)
         pl.addWidget(self.turns, 1)
-        pl.addWidget(QLabel("Zapis partii (cyfry kierunków 0–7, 0 = ↑, dalej zgodnie z zegarem):"))
+        pl.addWidget(QLabel("Game record (direction digits 0–7, 0 = ↑, then clockwise):"))
         self.record = QLineEdit()
         self.record.returnPressed.connect(self.load_text)
         pl.addWidget(self.record)
         row = QHBoxLayout()
         for text, fn in (
-            ("Wczytaj", self.load_text),
-            ("Kopiuj", self.copy_text),
-            ("Zapisz do pliku", self.save_file),
-            ("Otwórz plik", self.open_file),
+            ("Load", self.load_text),
+            ("Copy", self.copy_text),
+            ("Save to file", self.save_file),
+            ("Open file", self.open_file),
         ):
             b = QPushButton(text)
             b.clicked.connect(fn)
@@ -120,7 +120,7 @@ class AnalysisTab(QWidget):
         self.refresh_engines()
         self._update()
 
-    # ---------- silnik ----------
+    # ---------- engine ----------
     def refresh_engines(self):
         fill_engine_combo(self.engine_combo, self.engine_combo.currentData())
         self._engine_changed()
@@ -132,12 +132,12 @@ class AnalysisTab(QWidget):
         try:
             self.runner.set_engine(key)
         except Exception as e:
-            QMessageBox.warning(self, "Silnik", f"Nie udało się wczytać silnika: {e}")
+            QMessageBox.warning(self, "Engine", f"Could not load the engine: {e}")
             return
         self._restart()
 
     def _toggle_analysis(self, on):
-        self.analyze_btn.setText("⏸ Zatrzymaj analizę" if on else "▶ Analizuj")
+        self.analyze_btn.setText("⏸ Stop analysis" if on else "▶ Analyse")
         if on:
             self._restart()
         else:
@@ -157,9 +157,9 @@ class AnalysisTab(QWidget):
         arrows = {d: frac for d, frac, _, _ in info["stats"]}
         self.board.set_overlay(arrows, info["best_move"])
         me = info["to_play"]
-        self.lbl_eval.setText(f"Ocena: {value_text(info['value'], me)}")
-        self.lbl_best.setText(f"Najlepszy ruch {player_name(me)}: {arrows_text(info['best_move'])}")
-        self.lbl_sims.setText(f"Symulacje: {info['total']:,}  ({info['nps']:,.0f}/s)".replace(",", " "))
+        self.lbl_eval.setText(f"Evaluation: {value_text(info['value'], me)}")
+        self.lbl_best.setText(f"Best move for {player_name(me)}: {arrows_text(info['best_move'])}")
+        self.lbl_sims.setText(f"Simulations: {info['total']:,}  ({info['nps']:,.0f}/s)".replace(",", " "))
         self.table.setRowCount(len(info["stats"]))
         for r, (d, frac, q, prior) in enumerate(info["stats"]):
             chance = f"{win_percent(q):.0f}%" if q is not None else "—"
@@ -170,7 +170,7 @@ class AnalysisTab(QWidget):
                 it.setTextAlignment(Qt.AlignCenter)
                 self.table.setItem(r, c, it)
 
-    # ---------- pozycja ----------
+    # ---------- position ----------
     def set_dirs(self, dirs, keep_redo=False):
         self.dirs = list(dirs)
         if not keep_redo:
@@ -208,12 +208,12 @@ class AnalysisTab(QWidget):
         self.board.set_position(self.dirs)
         s = self.board.state
         if s.over:
-            self.lbl_move.setText(f"Koniec: wygrywa {player_name(s.winner)} ({REASONS[s.reason]})")
-            self.lbl_eval.setText("Ocena: —")
-            self.lbl_best.setText("Najlepszy ruch: —")
+            self.lbl_move.setText(f"Game over: {player_name(s.winner)} wins ({REASONS[s.reason]})")
+            self.lbl_eval.setText("Evaluation: —")
+            self.lbl_best.setText("Best move: —")
             self.table.setRowCount(0)
         else:
-            self.lbl_move.setText(f"Na ruchu: {player_name(s.to_play)}   (krok {len(self.dirs)})")
+            self.lbl_move.setText(f"To move: {player_name(s.to_play)}   (step {len(self.dirs)})")
         self.record.setText(dirs_to_text(self.dirs))
         self.turns.clear()
         full = self.dirs + list(reversed(self.redo))
@@ -226,12 +226,12 @@ class AnalysisTab(QWidget):
             self.turns.item(self.turns.count() - 1).setData(Qt.UserRole, count)
         self.turns.scrollToBottom()
 
-    # ---------- zapis ----------
+    # ---------- game records ----------
     def load_text(self):
         try:
             dirs = text_to_dirs(self.record.text())
         except ValueError as e:
-            QMessageBox.warning(self, "Zły zapis", f"Tego zapisu nie da się odtworzyć: {e}")
+            QMessageBox.warning(self, "Invalid record", f"This record cannot be replayed: {e}")
             return
         self.set_dirs(dirs)
 
@@ -240,15 +240,15 @@ class AnalysisTab(QWidget):
 
     def save_file(self):
         config.ensure_dirs()
-        default = os.path.join(config.SAVED_GAMES_DIR, time.strftime("partia_%Y%m%d_%H%M%S.txt"))
-        path, _ = QFileDialog.getSaveFileName(self, "Zapisz partię", default, "Partie (*.txt)")
+        default = os.path.join(config.SAVED_GAMES_DIR, time.strftime("game_%Y%m%d_%H%M%S.txt"))
+        path, _ = QFileDialog.getSaveFileName(self, "Save game", default, "Games (*.txt)")
         if path:
             with open(path, "w", encoding="utf-8") as f:
                 f.write(dirs_to_text(self.dirs) + "\n")
 
     def open_file(self):
         config.ensure_dirs()
-        path, _ = QFileDialog.getOpenFileName(self, "Otwórz partię", config.SAVED_GAMES_DIR, "Partie (*.txt)")
+        path, _ = QFileDialog.getOpenFileName(self, "Open game", config.SAVED_GAMES_DIR, "Games (*.txt)")
         if path:
             with open(path, encoding="utf-8") as f:
                 self.record.setText(f.read().strip())

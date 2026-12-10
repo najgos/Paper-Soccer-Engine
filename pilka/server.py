@@ -1,13 +1,13 @@
-"""Serwer GPU: ocenia pozycje dla procesów grających i uczy sieć.
+"""GPU server: evaluates positions for the self-play processes and trains the network.
 
-Pętla główna na zmianę:
-  1. odbiera prośby o ocenę pozycji, skleja je w jedną paczkę, liczy na GPU, odsyła,
-  2. odbiera skończone partie: zapis na dysk + dodanie do bufora,
-  3. wykonuje krok uczenia (tyle, żeby każda pozycja była użyta ok. train_ratio razy),
-  4. co kilka minut zapisuje checkpoint, co godzinę treningu tworzy nową wersję sieci.
+The main loop alternates between:
+  1. receiving evaluation requests, merging them into one batch, running it on the GPU, replying,
+  2. receiving finished games: saving them to disk + adding them to the buffer,
+  3. training steps (enough for every position to be used about train_ratio times),
+  4. saving a checkpoint every few minutes and a new network version every hour of training.
 
-Zatrzymanie (przycisk Pauza / zamknięcie okna / Ctrl+C): serwer czeka, aż procesy
-grające oddadzą ostatnie skończone partie, zapisuje wszystko i kończy.
+Stopping (Pause button / closing the window / Ctrl+C): the server waits until the self-play
+processes hand over their last finished games, saves everything and exits.
 """
 
 import collections
@@ -25,18 +25,18 @@ from .game import H, W
 from .model import PilkaNet, load_model_file, pick_device, save_model_file
 from .storage import GameLog, iter_games_newest_first, samples_from_record
 
-GATHER_WAIT = 0.010  # s: jak długo czekać na prośby od pozostałych procesów
-MAX_BATCH = 2048  # maksymalna paczka pozycji liczona naraz na GPU
-FRESH_BATCH = 512  # co ile nowych pozycji mierzyć błąd na świeżych partiach
+GATHER_WAIT = 0.010  # s: how long to wait for requests from the other processes
+MAX_BATCH = 2048  # maximum batch of positions evaluated at once on the GPU
+FRESH_BATCH = 512  # measure the loss on fresh games every this many new positions
 
 
 class ReplayBuffer:
-    """Bufor ostatnich pozycji do nauki.
+    """Buffer of the latest positions for learning.
 
-    vmask: czy pozycja uczy też OCENY. Tylko losowa część pozycji z każdej partii
-    (value_fraction, np. 1/4) — sposób z AlphaGo: pozycje jednej partii są bardzo
-    podobne i mają ten sam wynik, więc ucząc ocenę na wszystkich, sieć wkuwa wyniki.
-    Politykę uczą wszystkie pozycje.
+    vmask: whether the position also trains the VALUE head. Only a random fraction of each
+    game's positions (value_fraction, e.g. 1/10) — the AlphaGo trick: positions of one game are
+    very similar and share the same result, so training the value on all of them makes the
+    network memorise results. All positions train the policy.
     """
 
     def __init__(self, capacity, value_fraction=1.0):
@@ -70,16 +70,16 @@ class Trainer:
         self.req_q, self.resp_qs, self.game_q = req_q, resp_qs, game_q
         self.stat_q, self.eval_q, self.stop_ev = stat_q, eval_q, stop_ev
         self.n_clients = n_clients
-        self.n_workers = max(1, n_clients - 1)  # bez procesu meczów kontrolnych
+        self.n_workers = max(1, n_clients - 1)  # without the evaluation match process
         self.evals = 0
         self.evals_mark = (time.time(), 0)
         self.device = pick_device()
         self.log = GameLog()
         self.version_models = {}
         config.ensure_dirs()
-        self.status("Wczytywanie sieci…")
+        self.status("Loading the network…")
         self._load_or_create()
-        self.status("Wczytywanie bufora z zapisanych partii…")
+        self.status("Loading the buffer from saved games…")
         self.buffer = ReplayBuffer(settings["buffer_size"], settings.get("value_fraction", 1.0))
         self._rebuild_buffer()
         self.game_times = collections.deque()
@@ -88,7 +88,7 @@ class Trainer:
         self.fresh_pending, self.fresh_pending_n = [], 0
         self.fresh_acc = [0.0, 0.0, 0]
         self.last_fresh = (None, None)
-        self.st["hist"].setdefault("fresh", [])  # starsze checkpointy nie mają tej historii
+        self.st["hist"].setdefault("fresh", [])  # older checkpoints do not have this history
         self.session_start = time.time()
         self.last_tick = time.time()
         self.last_save = time.time()
@@ -96,7 +96,7 @@ class Trainer:
         self.last_hist = 0.0
         self.last_gph_point = time.time()
 
-    # ---------- komunikaty do okienka ----------
+    # ---------- messages to the GUI ----------
     def status(self, text):
         self._put_stat({"type": "status", "text": text})
 
@@ -106,7 +106,7 @@ class Trainer:
         except queue.Full:
             pass
 
-    # ---------- sieć i checkpoint ----------
+    # ---------- network and checkpoint ----------
     def _load_or_create(self):
         s = self.s
         if os.path.exists(config.CHECKPOINT):
@@ -133,11 +133,11 @@ class Trainer:
             save_model_file(self.model, self._vpath(0))
             self._save_checkpoint()
         for g in self.opt.param_groups:
-            # Wartości z ustawień mają pierwszeństwo przed zapisanymi w checkpoincie optymalizatora.
+            # Values from the settings take precedence over those saved in the optimizer checkpoint.
             g["lr"] = s["lr"]
             g["weight_decay"] = s["weight_decay"]
         self.model.eval()
-        # Wersje bez meczu kontrolnego (np. trening przerwano w trakcie meczu) — dokończ.
+        # Versions without an evaluation match (e.g. training stopped during a match) — finish them.
         done = {e["v"] for e in self.st["hist"]["elo"]}
         for v in range(1, self.st["version"] + 1):
             if v not in done and os.path.exists(self._vpath(v)) and os.path.exists(self._vpath(v - 1)):
@@ -178,13 +178,13 @@ class Trainer:
             self.version_models[tag] = m
         return m
 
-    # ---------- obsługa próśb o ocenę ----------
+    # ---------- serving evaluation requests ----------
     @torch.no_grad()
     def serve(self, timeout):
-        """Zbiera prośby w jedną dużą paczkę: GPU liczy 600 pozycji niewiele dłużej niż 100.
+        """Gathers requests into one big batch: the GPU evaluates 600 positions barely slower than 100.
 
-        Każdy proces grający czeka na odpowiedź, zanim wyśle kolejną prośbę, więc po pierwszej
-        prośbie czekamy chwilę (max GATHER_WAIT), aż dojdą prośby od pozostałych procesów.
+        Every self-play process waits for the answer before sending its next request, so after the
+        first request we wait a moment (at most GATHER_WAIT) for requests from the other processes.
         """
         reqs = []
         try:
@@ -197,7 +197,7 @@ class Trainer:
         while total < MAX_BATCH:
             try:
                 if len(cids) >= self.n_workers:
-                    r = self.req_q.get_nowait()  # mamy wszystkich — dobierz tylko to, co już czeka
+                    r = self.req_q.get_nowait()  # everyone has sent — take only what is already waiting
                 else:
                     rem = deadline - time.perf_counter()
                     if rem <= 0:
@@ -227,7 +227,7 @@ class Trainer:
         self.evals += n
         return n
 
-    # ---------- partie i wyniki meczów ----------
+    # ---------- games and match results ----------
     def drain_games(self, byes=None):
         while True:
             try:
@@ -239,7 +239,7 @@ class Trainer:
                 _, _wid, dirs, winner, reason, pi_steps, planes, pis, zs = msg
                 self.log.append(self.st["version"], dirs, winner, reason, pi_steps, pis)
                 if len(zs):
-                    # Do bufora dopiero po zmierzeniu błędu na tych (jeszcze nieuczonych) pozycjach.
+                    # Into the buffer only after measuring the loss on these (not yet learned) positions.
                     self.fresh_pending.append((planes, pis, zs))
                     self.fresh_pending_n += len(zs)
                     if self.fresh_pending_n >= FRESH_BATCH:
@@ -258,10 +258,10 @@ class Trainer:
 
     @torch.no_grad()
     def _eval_fresh(self):
-        """Błąd sieci na świeżych partiach — pozycjach, na których sieć jeszcze się nie uczyła.
+        """Network loss on fresh games — positions the network has not been trained on yet.
 
-        Porównanie z błędem w nauce pokazuje przeuczenie: jeśli błąd w nauce spada,
-        a na świeżych partiach rośnie, sieć zapamiętuje dane zamiast uczyć się gry.
+        Comparing it with the training loss reveals overfitting: if the training loss falls
+        while the fresh-game loss rises, the network memorises the data instead of learning the game.
         """
         if not self.fresh_pending:
             return
@@ -289,7 +289,7 @@ class Trainer:
         elo.sort(key=lambda e: e["v"])
         self._send_history()
 
-    # ---------- uczenie ----------
+    # ---------- learning ----------
     def train_step(self):
         B = self.s["batch_size"]
         planes, pis, zs, vmask = self.buffer.sample(B)
@@ -297,7 +297,7 @@ class Trainer:
         pi = torch.from_numpy(pis).to(self.device)
         z = torch.from_numpy(zs).to(self.device)
         vm = torch.from_numpy(vmask).to(self.device)
-        # Losowe odbicie lustrzane lewo-prawo: ta sama pozycja, tylko odwrócona — darmowe dodatkowe dane.
+        # Random left-right mirroring: the same position, just flipped — free extra data.
         m = torch.rand(B, device=self.device) < 0.5
         if m.any():
             x[m] = x[m][:, torch.as_tensor(MIRROR_PLANES, device=self.device)].flip(-1)
@@ -305,9 +305,9 @@ class Trainer:
         self.model.train()
         logits, v = self.model(x)
         loss_p = -(pi * F.log_softmax(logits, 1)).sum(1).mean()
-        # Ocena uczona tylko na oznaczonych pozycjach (vmask), polityka na wszystkich.
+        # Value trained only on marked positions (vmask), policy on all of them.
         loss_v = (vm * (v - z) ** 2).sum() / vm.sum().clamp(min=1.0)
-        # Mniejsza waga oceny: wyniki partii łatwo "wkuć na pamięć" (zob. błąd na nowych partiach).
+        # Lower value weight: game results are easy to "memorise" (see the loss on fresh games).
         loss = loss_p + self.s.get("value_weight", 1.0) * loss_v
         self.opt.zero_grad(set_to_none=True)
         loss.backward()
@@ -342,7 +342,7 @@ class Trainer:
         self._save_checkpoint()
         self.eval_q.put(v)
 
-    # ---------- statystyki ----------
+    # ---------- statistics ----------
     def games_per_hour(self):
         now = time.time()
         while self.game_times and now - self.game_times[0] > 600:
@@ -378,13 +378,13 @@ class Trainer:
     def _send_history(self):
         self._put_stat({"type": "history", "hist": self.st["hist"]})
 
-    # ---------- pętla główna ----------
+    # ---------- main loop ----------
     def run(self):
         s = self.s
         from .selfplay import ParentWatch
 
         watch = ParentWatch(self.stop_ev)
-        self.status("Trening trwa")
+        self.status("Training running")
         self._send_history()
         while not self.stop_ev.is_set():
             watch.check()
@@ -417,11 +417,11 @@ class Trainer:
         self.shutdown()
 
     def shutdown(self):
-        self.status("Zapisywanie… (czekam na ostatnie partie)")
+        self.status("Saving… (waiting for the last games)")
         byes = set()
         deadline = time.time() + 20
         while len(byes) < self.n_clients and time.time() < deadline:
-            self.serve(timeout=0.01)  # odpowiadamy, żeby nikt nie wisiał
+            self.serve(timeout=0.01)  # keep replying so no process hangs
             self.drain_games(byes)
         self.drain_games(byes)
         self._eval_fresh()
@@ -429,7 +429,7 @@ class Trainer:
         self.log.close()
         self._send_stats()
         self._send_history()
-        self.status("Zatrzymany — postęp zapisany")
+        self.status("Stopped — progress saved")
         self._put_stat({"type": "stopped"})
 
 
@@ -442,7 +442,7 @@ def server_main(settings, req_q, resp_qs, game_q, stat_q, eval_q, stop_ev, n_cli
         stop_ev.set()
         if trainer is not None:
             trainer.shutdown()
-    except Exception:  # błąd: pokaż w okienku, ale spróbuj zapisać postęp
+    except Exception:  # error: show it in the GUI, but try to save progress
         import traceback
 
         stat_q.put({"type": "error", "text": traceback.format_exc()})

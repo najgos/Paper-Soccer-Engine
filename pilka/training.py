@@ -1,6 +1,6 @@
-"""Uruchamianie i zatrzymywanie treningu (procesy: serwer GPU, procesy grające, mecze kontrolne).
+"""Starting and stopping training (processes: GPU server, self-play workers, evaluation matches).
 
-Używane przez okienko, ale można też trenować bez okienka:
+Used by the GUI, but training also works without a window:
     .venv\\Scripts\\python -m pilka.training --minutes 30
 """
 
@@ -24,7 +24,7 @@ class TrainingManager:
         config.ensure_dirs()
         ctx = mp.get_context("spawn")
         n_workers = int(settings["workers"])
-        n_clients = n_workers + 1  # + proces meczów kontrolnych
+        n_clients = n_workers + 1  # + the evaluation match process
         self.stop_ev = ctx.Event()
         self.req_q = ctx.Queue()
         self.resp_qs = [ctx.Queue() for _ in range(n_clients)]
@@ -88,7 +88,7 @@ class TrainingManager:
             self.stopping = True
 
     def poll(self):
-        """Zwraca (komunikaty statystyk, komunikaty podglądu) od ostatniego wywołania."""
+        """Returns (stats messages, live preview messages) since the last call."""
         stats, live = [], []
         if not self.procs:
             return stats, live
@@ -103,7 +103,7 @@ class TrainingManager:
         return stats, live
 
     def wait_stopped(self, timeout=40):
-        """Blokuje do zakończenia procesów (zbierając komunikaty, żeby kolejki się nie zapchały)."""
+        """Blocks until the processes finish (collecting messages so the queues do not clog)."""
         end = time.time() + timeout
         msgs = []
         while self.running and time.time() < end:
@@ -130,9 +130,9 @@ class TrainingManager:
 def _cli():
     import argparse
 
-    ap = argparse.ArgumentParser(description="Trening PilkaAI bez okienka")
+    ap = argparse.ArgumentParser(description="PilkaAI training without a window")
     ap.add_argument("--minutes", type=float, default=60.0)
-    ap.add_argument("--set", nargs="*", default=[], help="np. workers=2 sims=50")
+    ap.add_argument("--set", nargs="*", default=[], help="e.g. workers=2 sims=50")
     a = ap.parse_args()
     settings = config.load_settings()
     for kv in a.set:
@@ -163,7 +163,7 @@ def _cli():
                     )
             time.sleep(0.2)
     except KeyboardInterrupt:
-        print("Ctrl+C — zatrzymuję i zapisuję…", flush=True)
+        print("Ctrl+C — stopping and saving…", flush=True)
     m.request_stop()
     for s in m.wait_stopped():
         if s["type"] in ("status", "error"):

@@ -1,7 +1,7 @@
-"""Sieć neuronowa w stylu AlphaZero: wspólny tułów z blokami rezydualnymi i dwie głowy.
+"""AlphaZero-style neural network: a shared residual trunk and two heads.
 
-policy — 8 liczb (logity), po jednej na kierunek kanoniczny,
-value  — jedna liczba z zakresu -1..1: ocena pozycji dla gracza na ruchu.
+policy — 8 numbers (logits), one per canonical direction,
+value  — one number in -1..1: the evaluation of the position for the player to move.
 """
 
 import os
@@ -56,7 +56,7 @@ def pick_device():
 
 @torch.no_grad()
 def predict_planes(model, planes_u8, device):
-    """planes_u8: numpy (n, 11, 13, 9) uint8 -> (prawdopodobieństwa kanoniczne (n,8), wartości (n,))."""
+    """planes_u8: numpy (n, 11, 13, 9) uint8 -> (canonical probabilities (n,8), values (n,))."""
     x = torch.from_numpy(planes_u8).to(device, non_blocking=True).float()
     logits, v = model(x)
     probs = torch.softmax(logits, dim=1)
@@ -81,7 +81,7 @@ def load_model_file(path, device):
 
 
 class NetEvaluator:
-    """Ocena pozycji siecią działającą w tym samym procesie (używane w okienku: Analiza, Graj)."""
+    """Evaluates positions with a network running in the same process (used by the GUI: Analysis, Play)."""
 
     def __init__(self, model, device):
         self.model, self.device = model, device

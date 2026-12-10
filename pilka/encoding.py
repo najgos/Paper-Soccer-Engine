@@ -1,15 +1,15 @@
-"""Zamiana pozycji na wejście sieci (tylko numpy, bez torch).
+"""Turns a position into the network input (numpy only, no torch).
 
-Pozycja jest zawsze pokazywana sieci z punktu widzenia gracza na ruchu,
-tak jakby atakował W GÓRĘ. Dla gracza #2 plansza jest odwracana góra-dół
-(kierunki też: N<->S itd.). Dzięki temu sieć uczy się jednej strategii
-zamiast dwóch.
+The network always sees the position from the point of view of the player to move,
+as if they were attacking UPWARDS. For player #2 the board is flipped top-bottom
+(directions too: N<->S etc.). This way the network learns one strategy
+instead of two.
 
-Warstwy (11 x 13 x 9):
-    0..7  narysowane odcinki wychodzące z punktu w kierunku d
-    8     pozycja piłki
-    9     punkty boiska (stała maska)
-    10    punkty "odbijające" (banda albo już odwiedzone)
+Planes (11 x 13 x 9):
+    0..7  drawn segments leaving the point in direction d
+    8     ball position
+    9     field points (constant mask)
+    10    "bouncing" points (border or already visited)
 """
 
 import numpy as np
@@ -26,9 +26,9 @@ MIRROR_PLANES = np.array(_FLIP_H_PLANES)
 
 
 def encode(state):
-    """Zwraca tablicę uint8 (11, 13, 9) w orientacji kanonicznej gracza na ruchu."""
+    """Returns a uint8 array (11, 13, 9) in the canonical orientation of the player to move."""
     used = np.frombuffer(bytes(state.used), np.uint8)
-    bits = np.unpackbits(used[:, None], axis=1, bitorder="little")  # (117, 8), kolumna d = bit d
+    bits = np.unpackbits(used[:, None], axis=1, bitorder="little")  # (117, 8), column d = bit d
     out = np.empty((N_PLANES, H, W), np.uint8)
     out[0:8] = bits.T.reshape(8, H, W)
     out[8] = 0
@@ -47,7 +47,7 @@ def encode_batch(states):
 
 
 def canonical_to_actual(policy, to_play):
-    """Polityka w kierunkach kanonicznych -> kierunki rzeczywiste na planszy."""
+    """Policy over canonical directions -> actual directions on the board."""
     return policy[FLIP_V_ARR] if to_play == P2 else policy
 
 

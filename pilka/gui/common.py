@@ -1,4 +1,4 @@
-"""Wspólne elementy okienka: uruchamianie silnika w tle i wybór silnika."""
+"""Shared GUI parts: running the engine in the background and choosing the engine."""
 
 import threading
 import traceback
@@ -10,10 +10,10 @@ from ..game import DIR_ARROWS, P1, split_into_turns
 
 
 class EngineRunner(QObject):
-    """Uruchamia Engine.think w osobnym wątku; wyniki przychodzą sygnałami do wątku okienka."""
+    """Runs Engine.think in a separate thread; results arrive as signals in the GUI thread."""
 
-    progress = Signal(object)  # (nr_zadania, info)
-    finished = Signal(object)  # (nr_zadania, info)
+    progress = Signal(object)  # (job_no, info)
+    finished = Signal(object)  # (job_no, info)
     error = Signal(str)
 
     def __init__(self):
@@ -89,7 +89,7 @@ def turns_lines(dirs):
 
 
 def value_text(value, to_play):
-    """Ocena w procentach dla obu graczy."""
+    """Evaluation in percent for both players."""
     p = win_percent(value)
     p1 = p if to_play == P1 else 100 - p
     return f"#1: {p1:.0f}%   #2: {100 - p1:.0f}%"

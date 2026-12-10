@@ -1,11 +1,11 @@
-"""Zapis partii treningowych na dysk i odbudowa bufora po wznowieniu.
+"""Saves training games to disk and rebuilds the buffer after a resume.
 
-Każda skończona partia to jedna linia JSON w pliku data/games/games_RRRRMMDD.jsonl:
-    {"t": czas, "v": wersja sieci, "d": "kroki jako cyfry", "w": zwycięzca, "r": powód,
-     "pi": [[nr_kroku, "16 znaków hex = 8 bajtów polityki kanonicznej"], ...]}
+Every finished game is one JSON line in data/games/games_YYYYMMDD.jsonl:
+    {"t": time, "v": network version, "d": "steps as digits", "w": winner, "r": reason,
+     "pi": [[step_no, "16 hex chars = 8 bytes of the canonical policy"], ...]}
 
-Plik jest dopisywany i od razu wymuszany na dysk (fsync), więc partia skończona
-przed wyłączeniem komputera nie przepada.
+The file is appended to and immediately forced to disk (fsync), so a game finished
+before the computer is switched off is not lost.
 """
 
 import glob
@@ -77,7 +77,7 @@ def iter_games_newest_first():
             try:
                 yield json.loads(line)
             except ValueError:
-                continue  # np. ucięta ostatnia linia po zaniku prądu
+                continue  # e.g. a truncated last line after a power cut
 
 
 def count_games():
@@ -89,7 +89,7 @@ def count_games():
 
 
 def samples_from_record(rec):
-    """Odtwarza partię i zwraca (planes uint8, pis float32, zs float32) dla zapisanych kroków."""
+    """Replays a game and returns (planes uint8, pis float32, zs float32) for the recorded steps."""
     pi_map = {i: p for i, p in rec["pi"]}
     s = State()
     planes, pis, movers = [], [], []

@@ -1,4 +1,4 @@
-"""Uruchomienie programu: python -m pilka"""
+"""Starts the program: python -m pilka"""
 
 import multiprocessing
 

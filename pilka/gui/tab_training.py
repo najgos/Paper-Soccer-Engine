@@ -1,4 +1,4 @@
-"""Zakładka Trening: start/pauza, partie na żywo, powolny podgląd jednej partii, wykresy."""
+"""Training tab: start/pause, live games, a slow preview of one game, charts."""
 
 import os
 
@@ -26,14 +26,14 @@ from .board import BoardWidget, player_name
 
 pg.setConfigOptions(antialias=True, background="w", foreground="k")
 
-TRAIN = "#1565c0"  # błąd w nauce
-FRESH = "#e65100"  # błąd na nowych partiach (wygładzony)
-FRESH_RAW = "#ffcc80"  # błąd na nowych partiach (surowy)
-SMOOTH_POINTS = 15  # punkty historii co 50 kroków -> średnia z ok. 750 kroków
+TRAIN = "#1565c0"  # training loss
+FRESH = "#e65100"  # loss on fresh games (smoothed)
+FRESH_RAW = "#ffcc80"  # loss on fresh games (raw)
+SMOOTH_POINTS = 15  # history points every 50 steps -> average over ~750 steps
 
 
 def moving_average(ys, k):
-    """Średnia z ostatnich k punktów (na początku z tylu, ile już jest)."""
+    """Mean of the last k points (at the start, of as many as there are)."""
     out, acc = [], 0.0
     for i, y in enumerate(ys):
         acc += y
@@ -49,10 +49,10 @@ def fmt_time(sec):
 
 
 class SlowWatcher:
-    """Odtwarza wybraną partię krok po kroku z wybraną prędkością, nie spowalniając treningu.
+    """Replays the selected game step by step at the chosen speed, without slowing training down.
 
-    Kroki przychodzą z procesu grającego na bieżąco; odtwarzanie może zostać w tyle —
-    wtedy po prostu pokazuje partię z opóźnieniem. Przycisk „Na żywo” doskakuje do bieżącej.
+    Steps arrive from the self-play process as they happen; playback may fall behind —
+    it then simply shows the game with a delay. The “Live” button jumps to the current one.
     """
 
     def __init__(self, board, info_label):
@@ -98,15 +98,15 @@ class SlowWatcher:
             self.board.set_position(self.known[: self.shown])
         elif self.final is not None:
             self.pause_after_end += 1
-            if self.pause_after_end > 4:  # chwila na zobaczenie wyniku, potem następna partia
+            if self.pause_after_end > 4:  # a moment to see the result, then the next game
                 self.pause_after_end = 0
                 game, dirs = latest.get(self.wid, (None, []))
                 self.game, self.known, self.final, self.shown = game, list(dirs), None, 0
                 self.board.set_position([])
         lag = len(self.known) - self.shown
         self.info.setText(
-            f"Proces {self.wid + 1}, partia {self.game + 1 if self.game is not None else '-'} — "
-            f"krok {self.shown}" + (f" (opóźnienie {lag} kroków)" if lag > 0 else " (na żywo)")
+            f"Process {self.wid + 1}, game {self.game + 1 if self.game is not None else '-'} — "
+            f"step {self.shown}" + (f" ({lag} steps behind)" if lag > 0 else " (live)")
         )
 
 
@@ -115,74 +115,76 @@ class TrainingTab(QWidget):
         super().__init__(parent)
         self.manager = TrainingManager()
         self.settings = config.load_settings()
-        self.latest = {}  # wid -> (nr partii, kroki)
+        self.latest = {}  # wid -> (game no, steps)
         self.boards = []
 
-        # --- pasek sterowania ---
+        # --- control bar ---
         top = QHBoxLayout()
-        self.start_btn = QPushButton("▶ Start treningu")
+        self.start_btn = QPushButton("▶ Start training")
         self.start_btn.setMinimumHeight(36)
         self.start_btn.setStyleSheet("font-size: 15px; font-weight: bold; padding: 0 18px;")
         self.start_btn.clicked.connect(self.toggle)
         top.addWidget(self.start_btn)
-        self.workers_sb = self._spin(1, 6, self.settings["workers"], "Procesy grające")
-        self.sims_sb = self._spin(25, 1600, self.settings["sims"], "Symulacje na krok", step=25)
-        self.gpw_sb = self._spin(4, 128, self.settings["games_per_worker"], "Partie naraz w procesie", step=4)
+        self.workers_sb = self._spin(1, 6, self.settings["workers"], "Self-play processes")
+        self.sims_sb = self._spin(25, 1600, self.settings["sims"], "Simulations per step", step=25)
+        self.gpw_sb = self._spin(
+            4, 128, self.settings["games_per_worker"], "Games at once per process", step=4
+        )
         for sb in (self.workers_sb, self.sims_sb, self.gpw_sb):
             top.addWidget(QLabel(sb.toolTip() + ":"))
             top.addWidget(sb)
-        note = QLabel("(zmiany działają od następnego startu)")
+        note = QLabel("(changes apply from the next start)")
         note.setStyleSheet("color: gray;")
         top.addWidget(note)
         top.addStretch(1)
-        self.status_lbl = QLabel("Zatrzymany")
+        self.status_lbl = QLabel("Stopped")
         self.status_lbl.setStyleSheet("font-weight: bold;")
         top.addWidget(self.status_lbl)
 
-        # --- statystyki ---
-        stats_box = QGroupBox("Postęp")
+        # --- statistics ---
+        stats_box = QGroupBox("Progress")
         form = QFormLayout(stats_box)
         self.stat_labels = {}
         for key, label in (
-            ("version", "Wersja sieci"),
-            ("train_time", "Czas treningu"),
-            ("games", "Partie rozegrane"),
-            ("positions", "Pozycje do nauki"),
-            ("steps", "Kroki uczenia"),
-            ("buffer", "Bufor"),
-            ("gph", "Partie na godzinę"),
-            ("nps", "Oceny sieci na sekundę"),
-            ("loss", "Błąd w nauce (polityka / ocena)"),
-            ("fresh", "Błąd na nowych partiach"),
-            ("next", "Następna wersja za"),
-            ("elo", "Siła (Elo)"),
-            ("base", "Wynik z prostym silnikiem"),
+            ("version", "Network version"),
+            ("train_time", "Training time"),
+            ("games", "Games played"),
+            ("positions", "Training positions"),
+            ("steps", "Learning steps"),
+            ("buffer", "Buffer"),
+            ("gph", "Games per hour"),
+            ("nps", "Network evaluations per second"),
+            ("loss", "Training loss (policy / value)"),
+            ("fresh", "Loss on fresh games"),
+            ("next", "Next version in"),
+            ("elo", "Strength (Elo)"),
+            ("base", "Score vs simple engine"),
         ):
             l = QLabel("—")
             self.stat_labels[key] = l
             form.addRow(label + ":", l)
 
-        # --- plansze na żywo ---
-        grid_box = QGroupBox("Partie na żywo (kliknij planszę, żeby oglądać ją powoli)")
+        # --- live boards ---
+        grid_box = QGroupBox("Live games (click a board to watch it slowly)")
         self.grid = QGridLayout(grid_box)
         self.grid.setSpacing(4)
 
-        # --- powolny podgląd ---
-        watch_box = QGroupBox("Podgląd jednej partii")
+        # --- slow preview ---
+        watch_box = QGroupBox("Single game preview")
         wl = QVBoxLayout(watch_box)
         self.watch_board = BoardWidget()
-        self.watch_info = QLabel("Kliknij planszę po lewej.")
+        self.watch_info = QLabel("Click a board on the left.")
         wl.addWidget(self.watch_board, 1)
         wl.addWidget(self.watch_info)
         row = QHBoxLayout()
-        row.addWidget(QLabel("Wolniej"))
+        row.addWidget(QLabel("Slower"))
         self.speed = QSlider(Qt.Horizontal)
         self.speed.setRange(1, 20)
         self.speed.setValue(6)
         self.speed.valueChanged.connect(self._speed_changed)
         row.addWidget(self.speed, 1)
-        row.addWidget(QLabel("Szybciej"))
-        live_btn = QPushButton("Na żywo")
+        row.addWidget(QLabel("Faster"))
+        live_btn = QPushButton("Live")
         live_btn.clicked.connect(lambda: self.watcher.jump_live(self.latest))
         row.addWidget(live_btn)
         wl.addLayout(row)
@@ -191,20 +193,20 @@ class TrainingTab(QWidget):
         self.watch_timer.timeout.connect(lambda: self.watcher.tick(self.latest))
         self._speed_changed()
 
-        # --- wykresy ---
-        # Polityka i ocena na osobnych wykresach. Kolor mówi, skąd błąd:
-        # niebieski = w nauce (bufor), pomarańczowy = nowe partie (jasny: surowy, ciemny: wygładzony).
-        # Legenda jest w tytule, żeby nie zasłaniała linii.
-        self.plot_pol = self._plot(self._loss_title("Polityka"), "krok uczenia")
-        self.plot_val = self._plot(self._loss_title("Ocena"), "krok uczenia")
+        # --- charts ---
+        # Policy and value on separate charts. The colour tells where the loss comes from:
+        # blue = training (buffer), orange = fresh games (light: raw, dark: smoothed).
+        # The legend is in the title so it does not cover the lines.
+        self.plot_pol = self._plot(self._loss_title("Policy"), "learning step")
+        self.plot_val = self._plot(self._loss_title("Value"), "learning step")
         self.curves_loss = {}
         for key, p in (("p", self.plot_pol), ("v", self.plot_val)):
             self.curves_loss[key] = (
-                p.plot(pen=pg.mkPen(FRESH_RAW, width=1)),  # nowe partie, surowe (skaczą)
-                p.plot(pen=pg.mkPen(FRESH, width=2.5)),  # nowe partie, średnia krocząca
-                p.plot(pen=pg.mkPen(TRAIN, width=2)),  # w nauce
+                p.plot(pen=pg.mkPen(FRESH_RAW, width=1)),  # fresh games, raw (noisy)
+                p.plot(pen=pg.mkPen(FRESH, width=2.5)),  # fresh games, moving average
+                p.plot(pen=pg.mkPen(TRAIN, width=2)),  # training
             )
-        # 1.0 = błąd sieci, która zawsze mówi „50/50” — ocena powyżej tej linii bardziej szkodzi niż pomaga
+        # 1.0 = loss of a network that always says “50/50” — a value head above this line hurts more than it helps
         guess = pg.InfiniteLine(
             pos=1.0,
             angle=0,
@@ -213,16 +215,16 @@ class TrainingTab(QWidget):
             labelOpts={"position": 0.03, "color": "#616161"},
         )
         self.plot_val.addItem(guess)
-        self.plot_elo = self._plot("Siła (Elo)", "wersja")
+        self.plot_elo = self._plot("Strength (Elo)", "version")
         self.curve_elo = self.plot_elo.plot(
             pen=pg.mkPen("#2e7d32", width=2), symbol="o", symbolSize=6, symbolBrush="#2e7d32"
         )
-        self.plot_base = self._plot("Wynik z prostym silnikiem (%)", "wersja")
+        self.plot_base = self._plot("Score vs simple engine (%)", "version")
         self.plot_base.setYRange(0, 100)
         self.curve_base = self.plot_base.plot(
             pen=pg.mkPen("#6a1b9a", width=2), symbol="o", symbolSize=6, symbolBrush="#6a1b9a"
         )
-        self.plot_gph = self._plot("Partie na godzinę", "godziny treningu")
+        self.plot_gph = self._plot("Games per hour", "training hours")
         self.curve_gph = self.plot_gph.plot(pen=pg.mkPen("#00838f", width=2))
         charts = QWidget()
         cl = QHBoxLayout(charts)
@@ -230,7 +232,7 @@ class TrainingTab(QWidget):
         for p in (self.plot_pol, self.plot_val, self.plot_elo, self.plot_base, self.plot_gph):
             cl.addWidget(p)
 
-        # --- układ ---
+        # --- layout ---
         left = QWidget()
         ll = QHBoxLayout(left)
         ll.setContentsMargins(0, 0, 0, 0)
@@ -274,14 +276,14 @@ class TrainingTab(QWidget):
 
     @staticmethod
     def _loss_title(name):
-        """Tytuł wykresu błędu z legendą kolorów (błąd = im niżej, tym lepiej)."""
+        """Loss chart title with a colour legend (loss = lower is better)."""
         return (
-            f"{name}: <span style='color:{TRAIN}'>━ nauka</span>&nbsp;&nbsp;"
-            f"<span style='color:{FRESH}'>━ nowe partie</span>"
+            f"{name}: <span style='color:{TRAIN}'>━ training</span>&nbsp;&nbsp;"
+            f"<span style='color:{FRESH}'>━ fresh games</span>"
         )
 
     def _speed_changed(self):
-        # 1 -> 2 s na krok, 20 -> 0,05 s na krok
+        # 1 -> 2 s per step, 20 -> 0.05 s per step
         ms = int(2000 * (0.025 ** ((self.speed.value() - 1) / 19)))
         self.watch_timer.start(max(50, ms))
 
@@ -292,7 +294,7 @@ class TrainingTab(QWidget):
         cols = 3 if n > 4 else 2 if n > 1 else 1
         for wid in range(n):
             b = BoardWidget(compact=True)
-            b.set_caption(f"Proces {wid + 1}")
+            b.set_caption(f"Process {wid + 1}")
             b.clicked.connect(lambda w=wid: self._select_watch(w))
             self.grid.addWidget(b, wid // cols, wid % cols)
             self.boards.append(b)
@@ -302,12 +304,12 @@ class TrainingTab(QWidget):
             b.set_banner("")
         self.watcher.select(wid, self.latest)
 
-    # ---------- start / pauza ----------
+    # ---------- start / pause ----------
     def toggle(self):
         if self.manager.running:
             self.manager.request_stop()
             self.start_btn.setEnabled(False)
-            self.start_btn.setText("Zapisywanie…")
+            self.start_btn.setText("Saving…")
             return
         self.settings = config.load_settings()
         self.settings["workers"] = self.workers_sb.value()
@@ -317,18 +319,18 @@ class TrainingTab(QWidget):
         self._make_boards(self.settings["workers"])
         self.latest = {}
         self.manager.start(self.settings)
-        self.start_btn.setText("⏸ Pauza (zapisz postęp)")
-        self.status_lbl.setText("Uruchamianie…")
+        self.start_btn.setText("⏸ Pause (save progress)")
+        self.status_lbl.setText("Starting…")
         for sb in (self.workers_sb, self.sims_sb, self.gpw_sb):
             sb.setEnabled(False)
 
     def _on_stopped(self):
         self.start_btn.setEnabled(True)
-        self.start_btn.setText("▶ Start treningu")
+        self.start_btn.setText("▶ Start training")
         for sb in (self.workers_sb, self.sims_sb, self.gpw_sb):
             sb.setEnabled(True)
 
-    # ---------- odbiór komunikatów ----------
+    # ---------- receiving messages ----------
     def poll(self):
         was_running = self.manager.running
         stats, live = self.manager.poll()
@@ -341,7 +343,7 @@ class TrainingTab(QWidget):
             elif t == "history":
                 self._show_history(m["hist"])
             elif t == "error":
-                QMessageBox.critical(self, "Błąd treningu", m["text"])
+                QMessageBox.critical(self, "Training error", m["text"])
         latest_msg = {}
         for m in live:
             if m[0] == "live":
@@ -364,7 +366,7 @@ class TrainingTab(QWidget):
             b.set_position(dirs)
             b.set_overlay({d: w for d, w in enumerate(pol) if w > 0})
             b.set_caption(
-                f"Proces {wid + 1} · partia {game + 1} · krok {len(dirs)} · "
+                f"Process {wid + 1} · game {game + 1} · step {len(dirs)} · "
                 f"{player_name(to_play)}: {win_percent(q):.0f}%"
             )
         if was_running and not self.manager.running:
@@ -435,12 +437,12 @@ class TrainingTab(QWidget):
                     "next_version_in": max(0.0, self.settings["version_minutes"] * 60 - st["version_time"]),
                 }
             )
-            self.stat_labels["buffer"].setText("— (wczyta się przy starcie)")
+            self.stat_labels["buffer"].setText("— (loaded at start)")
         except Exception:
             pass
 
     def shutdown(self, progress_cb=None):
-        """Zatrzymuje trening z zapisem (wołane przy zamykaniu okna)."""
+        """Stops training with a save (called when the window closes)."""
         if not self.manager.running:
             return
         self.manager.request_stop()

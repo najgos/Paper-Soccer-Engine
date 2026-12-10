@@ -1,7 +1,7 @@
-"""Silnik do analizy i gry w okienku: jedno drzewo MCTS, przeszukiwanie z limitem czasu.
+"""Engine for analysis and play in the GUI: one MCTS tree, time-limited search.
 
-Działa w procesie okienka (w osobnym wątku), z własną kopią sieci na GPU
-albo z prostym silnikiem bez sieci.
+Runs in the GUI process (in a separate thread), with its own copy of the network on the GPU
+or with the simple engine without a network.
 """
 
 import glob
@@ -22,14 +22,14 @@ _cache_lock = threading.Lock()
 
 
 def available_engines():
-    """Lista (klucz, opis) silników do wyboru w okienku."""
+    """List of (key, label) engines to choose from in the GUI."""
     out = []
     if os.path.exists(config.CHECKPOINT):
-        out.append((LATEST, "Najnowsza sieć (z treningu)"))
+        out.append((LATEST, "Latest network (from training)"))
     for path in sorted(glob.glob(os.path.join(config.VERSIONS_DIR, "net_v*.pt")), reverse=True):
         v = int(os.path.basename(path)[5:9])
-        out.append((v, f"Wersja v{v}"))
-    out.append((BASELINE, "Prosty silnik (bez sieci)"))
+        out.append((v, f"Version v{v}"))
+    out.append((BASELINE, "Simple engine (no network)"))
     return out
 
 
@@ -38,7 +38,7 @@ def version_path(v):
 
 
 def get_evaluator(key):
-    """Zwraca funkcję oceniającą dla danego silnika (sieci ładowane raz i trzymane w pamięci)."""
+    """Returns the evaluation function for an engine (networks are loaded once and kept in memory)."""
     if key == BASELINE:
         return heuristic_evaluator
     from .model import NetEvaluator, load_model_file, pick_device
@@ -64,7 +64,7 @@ class Engine:
         self.c_puct = 1.5
 
     def sync(self, dirs):
-        """Ustawia drzewo na pozycję po krokach `dirs`, wykorzystując wcześniejsze obliczenia."""
+        """Moves the tree to the position after steps `dirs`, reusing earlier computation."""
         dirs = list(dirs)
         if self.tree is not None and dirs[: len(self.tree_dirs)] == self.tree_dirs:
             for d in dirs[len(self.tree_dirs) :]:
@@ -75,9 +75,9 @@ class Engine:
         self.tree_dirs = dirs
 
     def think(self, dirs, max_time=2.0, max_sims=10**9, stop_event=None, progress=None, progress_every=0.25):
-        """Szuka do upływu max_time sekund (albo max_sims symulacji, albo stop_event).
+        """Searches until max_time seconds pass (or max_sims simulations, or stop_event).
 
-        progress(info) jest wołane co progress_every sekund. Zwraca końcowe info.
+        progress(info) is called every progress_every seconds. Returns the final info.
         """
         self.sync(dirs)
         tree = self.tree
@@ -108,7 +108,7 @@ class Engine:
             "sims": sims,
             "total": r.n,
             "nps": sims / elapsed if elapsed > 0 else 0.0,
-            "value": r.q_value(),  # dla gracza na ruchu, -1..1
+            "value": r.q_value(),  # for the player to move, -1..1
             "to_play": r.to_play,
             "stats": tree.stats() if r.expanded else [],
             "pv": tree.pv(),
