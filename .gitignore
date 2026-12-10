@@ -1,0 +1,9 @@
+# środowisko i pamięć podręczna
+.venv/
+.cache/
+__pycache__/
+*.pyc
+.ruff_cache/
+
+# dane treningu: sieci, partie, ustawienia — duże i ciągle się zmieniają
+data/

@@ -1,0 +1,4 @@
+# torch instaluje setup.bat z indeksu CUDA 12.6 (wersja z obsługą GTX 1060)
+numpy
+PySide6
+pyqtgraph
