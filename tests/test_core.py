@@ -283,6 +283,48 @@ class TestReplayBuffer(unittest.TestCase):
         np.testing.assert_array_equal(t, z + 1000)
 
 
+class TestMatch(unittest.TestCase):
+    def test_play_games_all_games_sides_and_records(self):
+        """Every game is played to the end, A alternates sides, the step record replays to the final state."""
+        import threading
+
+        from pilka.evalproc import play_games
+        from pilka.game import replay
+
+        ev = threading.Event()
+        evs = {"a": heuristic_evaluator, "b": heuristic_evaluator}
+        done = list(play_games("a", "b", 6, 8, 8, evs, ev, random.Random(1), random_steps=2, parallel=4))
+        self.assertEqual(sorted(m["index"] for m in done), list(range(6)))
+        for m in done:
+            self.assertEqual(m["side_a"], P1 if m["index"] % 2 == 0 else P2)
+            self.assertTrue(m["state"].over)
+            final, _ = replay(m["dirs"])
+            self.assertEqual((final.winner, final.reason), (m["state"].winner, m["state"].reason))
+
+    def test_play_games_stops(self):
+        import threading
+
+        from pilka.evalproc import play_games
+
+        ev = threading.Event()
+        ev.set()
+        evs = {"a": heuristic_evaluator, "b": heuristic_evaluator}
+        self.assertEqual(list(play_games("a", "b", 4, 8, 8, evs, ev, random.Random(1))), [])
+
+    def test_elo_interval(self):
+        from pilka.matchproc import elo_estimate, score_interval
+
+        elo, lo, hi = elo_estimate(50, 100)
+        self.assertAlmostEqual(elo, 0.0)
+        self.assertAlmostEqual(lo, -hi, places=6)
+        self.assertTrue(60 < hi < 80)  # 100 games at 50%: about +-70 Elo
+        elo, lo, hi = elo_estimate(17, 20)
+        self.assertTrue(lo > 0 and lo < elo < hi)  # 17:3 - clearly stronger, but a wide interval
+        lo, hi = score_interval(20, 20)
+        self.assertEqual(hi, 1.0)
+        self.assertLess(lo, 1.0)
+
+
 class TestModelFile(unittest.TestCase):
     def test_save_load_gives_same_outputs(self):
         import torch

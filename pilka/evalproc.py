@@ -14,16 +14,34 @@ from .mcts import Tree, run_search
 from .selfplay import ParentWatch, RemoteEvaluator, lower_priority
 
 
-def play_match(tag_a, tag_b, games, sims_a, sims_b, evaluators, stop_ev, rng, random_steps=4, watch=None):
-    """Plays `games` games of A against B (alternating sides). Returns A's score in 0..1."""
-    matches = []
-    for g in range(games):
-        side_a = P1 if g % 2 == 0 else P2
-        trees = {side_a: Tree(State(), key=tag_a), 1 - side_a: Tree(State(), key=tag_b)}
-        sims = {side_a: sims_a, 1 - side_a: sims_b}
-        matches.append({"trees": trees, "sims": sims, "side_a": side_a, "state": State(), "steps": 0})
+def play_games(
+    tag_a, tag_b, games, sims_a, sims_b, evaluators, stop_ev, rng, random_steps=4, watch=None, parallel=None
+):
+    """Plays `games` games of A against B (A alternates sides: #1 in even games, #2 in odd ones).
+
+    At most `parallel` games are in progress at once (all of them if None), so their positions go to
+    the network in shared batches. Yields every finished game as a dict with "index", "side_a",
+    "state" and "dirs". Stops early when stop_ev is set.
+    """
+    parallel = games if parallel is None else max(1, parallel)
+    next_game = 0
+    live = []
     while not stop_ev.is_set():
-        live = [m for m in matches if not m["state"].over]
+        while len(live) < parallel and next_game < games:
+            side_a = P1 if next_game % 2 == 0 else P2
+            trees = {side_a: Tree(State(), key=tag_a), 1 - side_a: Tree(State(), key=tag_b)}
+            sims = {side_a: sims_a, 1 - side_a: sims_b}
+            live.append(
+                {
+                    "index": next_game,
+                    "trees": trees,
+                    "sims": sims,
+                    "side_a": side_a,
+                    "state": State(),
+                    "dirs": [],
+                }
+            )
+            next_game += 1
         if not live:
             break
         search = []
@@ -35,16 +53,27 @@ def play_match(tag_a, tag_b, games, sims_a, sims_b, evaluators, stop_ev, rng, ra
         run_search(search, evaluators, should_stop=stop_ev.is_set)
         if watch is not None:
             watch.check()
+        if stop_ev.is_set():
+            break
         for m in live:
             mover = m["state"].to_play
             t = m["trees"][mover]
-            temp = 1.0 if m["steps"] < random_steps else 0.0
+            temp = 1.0 if len(m["dirs"]) < random_steps else 0.0
             d = t.choose(temp, rng)
             m["state"].play(d)
-            m["steps"] += 1
+            m["dirs"].append(d)
             for tr in m["trees"].values():
                 tr.advance(d)
-    done = [m for m in matches if m["state"].over]
+        finished = [m for m in live if m["state"].over]
+        live = [m for m in live if not m["state"].over]
+        yield from finished
+
+
+def play_match(tag_a, tag_b, games, sims_a, sims_b, evaluators, stop_ev, rng, random_steps=4, watch=None):
+    """Plays `games` games of A against B (alternating sides). Returns A's score in 0..1."""
+    done = list(
+        play_games(tag_a, tag_b, games, sims_a, sims_b, evaluators, stop_ev, rng, random_steps, watch=watch)
+    )
     if not done:
         return None
     return sum(1.0 for m in done if m["state"].winner == m["side_a"]) / len(done)

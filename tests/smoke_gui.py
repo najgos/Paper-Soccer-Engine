@@ -2,7 +2,8 @@
 
 - Training: the tab opens and draws the charts (without starting training),
 - Analysis: a few steps, network analysis for a moment, undo / redo,
-- Play: a full game against the simple engine, then a rematch (sides swapped) against the network.
+- Play: a full game against the simple engine, then a rematch (sides swapped) against the network,
+- Match: a short match of the network against the simple engine in its own process.
 
 Data goes to a temporary folder (PILKA_DATA), with a small v1 network saved at the start.
 Run: .venv\\Scripts\\python tests\\smoke_gui.py   (about 1 minute)
@@ -16,11 +17,15 @@ import time
 import traceback
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TMP = tempfile.TemporaryDirectory()
-os.environ["PILKA_DATA"] = TMP.name  # before importing pilka.config
+# Only the main process creates the folder. Processes started by the GUI (spawn) import this file
+# again as "__mp_main__"; they inherit PILKA_DATA and must not switch to a new, empty folder.
+if __name__ == "__main__":
+    TMP = tempfile.TemporaryDirectory()
+    os.environ["PILKA_DATA"] = TMP.name  # before importing pilka.config
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, ROOT)
 
+from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from pilka import config  # noqa: E402
@@ -80,6 +85,13 @@ def main():
     save_model_file(PilkaNet(16, 1), os.path.join(config.VERSIONS_DIR, "net_v0001.pt"), {"version": 1})
 
     app = QApplication([])
+    from PySide6.QtWidgets import QMessageBox
+
+    # Message boxes would wait forever without a screen: record them as errors instead.
+    def message_box(_parent, title, text, *_args, **_kw):
+        ERRORS.append(f"message box '{title}': {text}")
+
+    QMessageBox.warning = QMessageBox.critical = staticmethod(message_box)
     from pilka.gui.app import MainWindow
 
     w = MainWindow()
@@ -130,6 +142,33 @@ def main():
         if p.phase == "user":
             p.user_step(rng.choice(p.board.state.legal_moves()))
     check(p.phase == "over", "Play: full game against the network (rematch)")
+
+    # --- Match ---
+    mt = w.match
+    w.tabs.setCurrentWidget(mt)
+    mt.refresh_engines()
+    select_engine(mt.combo_a, 1)
+    select_engine(mt.combo_b, BASELINE)
+    mt.games_sb.setValue(4)
+    mt.sims_sb.setValue(8)
+    mt.random_sb.setValue(2)
+    history_before = mt.history.count()
+    mt.start()
+    check(wait(app, 180, lambda: not mt.running()), "Match: the match finished")
+    check(len(mt.results) == 4 and mt.games_list.count() == 4, f"Match: 4 games played ({len(mt.results)})")
+    check(mt.history.count() == history_before + 1, "Match: result added to the history")
+    check(os.path.exists(os.path.join(config.DATA, "matches.jsonl")), "Match: history saved to disk")
+    check("Elo" in mt.lbl_elo.text(), f"Match: Elo shown ({mt.lbl_elo.text()})")
+    mt.games_list.setCurrentRow(0)
+    dirs = mt.games_list.item(0).data(Qt.UserRole)
+    mt._open_in_analysis()
+    wait(app, 0.3)
+    check(w.tabs.currentWidget() is a and a.dirs == dirs, "Match: game opened in Analysis")
+    mt.start()
+    wait(app, 3)
+    mt.stop()
+    check(wait(app, 60, lambda: not mt.running()), "Match: a running match can be stopped")
+    a.analyze_btn.setChecked(False)
 
     w.close()
     wait(app, 0.5)

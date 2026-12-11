@@ -10,6 +10,8 @@ method: a neural network + Monte Carlo tree search (MCTS), learning only by play
   moment without losing progress.
 - **Analysis** — any position: the best move, the win probability and search statistics.
 - **Play** — a game against the engine (any network version or the simple engine), with ratings of your own moves.
+- **Match** — any two network versions (or the simple engine) play a series of games; the result comes
+  with the Elo difference and its 95% uncertainty range.
 
 Rules: an 8×10 field with 2-wide goals, moves in 8 directions, a bounce off the border or an already
 visited point gives an extra move, an own goal or being blocked loses.

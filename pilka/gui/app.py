@@ -28,6 +28,7 @@ class MainWindow(QMainWindow):
         if os.path.exists(icon):
             self.setWindowIcon(QIcon(icon))
         from .tab_analysis import AnalysisTab
+        from .tab_match import MatchTab
         from .tab_play import PlayTab
         from .tab_training import TrainingTab
 
@@ -35,14 +36,22 @@ class MainWindow(QMainWindow):
         self.training = TrainingTab()
         self.analysis = AnalysisTab()
         self.play = PlayTab()
+        self.match = MatchTab()
+        self.match.openInAnalysis.connect(self._open_in_analysis)
         self.tabs.addTab(self.training, "Training")
         self.tabs.addTab(self.analysis, "Analysis")
         self.tabs.addTab(self.play, "Play")
+        self.tabs.addTab(self.match, "Match")
         self.setCentralWidget(self.tabs)
+
+    def _open_in_analysis(self, dirs):
+        self.tabs.setCurrentWidget(self.analysis)
+        self.analysis.set_dirs(dirs)
 
     def closeEvent(self, e):
         self.analysis.shutdown()
         self.play.shutdown()
+        self.match.shutdown()
         m = self.training.manager
         if m.running:
             dlg = SavingDialog(self)

@@ -18,6 +18,7 @@ no human games at all, only games against itself.
 | **Training** | Start / Pause. The boards show the games played by the self-play processes live (red arrows = how MCTS spreads its simulations). Clicking a board starts a slow preview of that game on the right. At the bottom: charts of the policy and value loss, strength (Elo), score against the simple engine and games per hour. |
 | **Analysis** | Click steps on the board (white circles = legal moves), ◀ ▶ undo/redo (also with the arrow keys). “Analyse” → the engine searches until stopped and shows: the evaluation for both players, the best full move (dashed line, including bounces) and a table of steps. A game can be saved as text or a file and loaded back. |
 | **Play** | A game against the engine: choose your side, the opponent (latest network, any earlier version or the simple engine) and the thinking time. “Rate my moves” shows how your move changed your chances. |
+| **Match** | Two engines (any network versions or the simple engine) play a series of games against each other, swapping sides. Shows the score, the Elo difference with its 95% uncertainty range and whether that is enough to say which one is stronger. Every game can be viewed on the board or opened in Analysis; results are kept in `data/matches.jsonl`. Use it to check that a new version really beats several older ones, not just the previous one. |
 
 Colours: **yellow** = moves of player #1 (defends the bottom goal, starts), **blue** = player #2.
 The ring around the ball has the colour of the player to move.
@@ -168,10 +169,11 @@ PilkaAI
 │  ├─ selfplay.py    self-play processes
 │  ├─ server.py      GPU server: position evaluation + learning + saving
 │  ├─ evalproc.py    evaluation matches and Elo
+│  ├─ matchproc.py   matches from the Match tab (own process) and Elo intervals
 │  ├─ training.py    start/stop of the whole thing (also without a window)
 │  ├─ storage.py     saving games to disk
 │  ├─ config.py      settings and paths
-│  └─ gui\           GUI (PySide6): app, board, tab_training, tab_analysis, tab_play
+│  └─ gui\           GUI (PySide6): app, board, tab_training, tab_analysis, tab_play, tab_match
 ├─ tests\           tests (see “Tests and CI”)
 ├─ .github\workflows\ci.yml   CI on GitHub
 ├─ pyproject.toml, .pre-commit-config.yaml, requirements-dev.txt   ruff and pre-commit
