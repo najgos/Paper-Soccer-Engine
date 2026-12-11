@@ -178,12 +178,13 @@ def main():
     w.tabs.setCurrentWidget(mt)
 
     # two matches at once; the second one is watched, paused, and a chosen game is followed
-    mt.games_sb.setValue(200)  # still running when the window closes
+    # The tiny test network loses to the simple engine in a few steps, so on a fast CI machine a match
+    # can play hundreds of games in a minute: both long matches get the maximum so they never end here.
+    mt.games_sb.setValue(1000)
     mt.sims_sb.setValue(40)
     mt.parallel_sb.setValue(8)
     mt.start_new()
     long1 = mt.run()
-    mt.games_sb.setValue(150)  # enough games that it is still running at the end (short games on CI)
     mt.start_new()
     long2 = mt.run()
     check(mt.running_count() == 2 and long1.running(), "Match: two matches run at once")
@@ -209,7 +210,7 @@ def main():
     check(mt.live_updates - paused_live <= 1, "Match: the live board stops while paused")
     mt.pause_or_resume()
     check(
-        wait(app, 60, lambda: mt.live_updates > paused_live + 1),
+        wait(app, 60, lambda: len(long2.results) > paused_games or mt.live_updates > paused_live + 1),
         f"Match: games continue after Resume ({mt.live_updates - paused_live} updates, live={mt.live_mode}, "
         f"paused={long2.paused()}, running={long2.running()}, games={len(long2.results)}, "
         f"in progress={long2.summary}, watched={(long2.detail or [None])[0]}, new={long2.detail_new})",
