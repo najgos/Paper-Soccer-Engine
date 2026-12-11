@@ -391,6 +391,32 @@ class TestMatch(unittest.TestCase):
             matchproc.delete_match(rec["id"])
             self.assertEqual([r["id"] for r in matchproc.load_matches()], [converted["id"]])
 
+    def test_match_time_is_counted_once(self):
+        """Saving after every game must not add the time played so far again (it once did)."""
+        from pilka import matchproc
+        from pilka.gui import tab_match
+
+        rec = matchproc.new_record({"games": 10})
+        rec["active_time"] = 100.0  # an earlier run
+        run = tab_match.MatchRun(rec)
+        now = [1000.0]
+        with (
+            mock.patch.object(tab_match.time, "time", lambda: now[0]),
+            mock.patch.object(tab_match, "save_match"),
+        ):
+            run.proc = object()  # as if start() had launched the process
+            run.run_started, run.time_before_run = now[0], rec["active_time"]
+            for _ in range(5):  # a game finishes every 10 s
+                now[0] += 10.0
+                run.save()
+            self.assertAlmostEqual(run.active_time(), 150.0)
+            run.paused_at = now[0]  # 20 s of pause do not count
+            now[0] += 20.0
+            run.save()
+            self.assertAlmostEqual(run.active_time(), 150.0)
+            run.proc = None
+            self.assertAlmostEqual(run.active_time(), 150.0)
+
     def test_resume_plays_only_the_remaining_games(self):
         import threading
 

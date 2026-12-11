@@ -68,6 +68,7 @@ class MatchRun:
         self.paused_at = None
         self.paused_total = 0.0
         self.run_started = 0.0
+        self.time_before_run = 0.0  # active time of the earlier runs (before the last Resume)
         self.stopping = False
         self.summary = []  # games in progress: [(game_no, steps)]
         self.detail = None  # the watched game: (game_no, steps, side_a, policy, q, to_play)
@@ -102,12 +103,12 @@ class MatchRun:
 
     def active_time(self):
         """Seconds the match has been playing (pauses excluded), over all its runs."""
-        base = self.rec.get("active_time", 0.0)
         if not self.running():
-            return base
+            return self.rec.get("active_time", 0.0)
+        # Not rec["active_time"]: it is rewritten after every game and would count this run again.
         now = time.time()
         paused = self.paused_total + (now - self.paused_at if self.paused_at is not None else 0.0)
-        return base + now - self.run_started - paused
+        return self.time_before_run + now - self.run_started - paused
 
     def status_text(self):
         if self.running():
@@ -142,6 +143,7 @@ class MatchRun:
         )
         self.proc.start()
         self.run_started = time.time()
+        self.time_before_run = self.rec.get("active_time", 0.0)
         self.paused_at, self.paused_total = None, 0.0
         self.stopping, self.summary, self.detail, self.error = False, [], None, None
 
