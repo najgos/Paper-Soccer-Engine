@@ -78,6 +78,8 @@ The charts always measure the value loss against Z, so the history stays compara
 Every hour of training a new version is saved (`data/versions/net_vNNNN.pt`) and plays an
 evaluation: 20 games against each of the versions 1, 3 and 6 back (`eval_opponents`) and 20 against the
 simple engine (`pilka/baseline.py`: MCTS without a network that only evaluates the distance to the goal).
+In these matches a network sends up to 16 positions to the server at once (`eval_leaves`), so an
+evaluation takes minutes instead of hours: every request waits in the queue behind the self-play batches.
 
 Elo (v0 = 0) is fitted to all these results together (`fit_elo`, the Elo / Bradley–Terry model): the
 values that best explain every score at once. Earlier the program only compared each version with the

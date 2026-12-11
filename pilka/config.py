@@ -40,6 +40,7 @@ DEFAULTS = {
     "eval_games": 20,  # games in an evaluation match (per opponent)
     "eval_opponents": [1, 3, 6],  # a new version plays the versions this many back (and the simple engine)
     "eval_sims": 100,
+    "eval_leaves": 16,  # positions a network sends to the server at once in an evaluation search
     "baseline_sims": 400,  # simple engine simulations in the evaluation match
 }
 

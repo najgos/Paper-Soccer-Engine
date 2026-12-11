@@ -206,6 +206,10 @@ def run_search(
     """Runs simulations in all trees until each reaches tree.target root visits.
 
     evaluators: dict key -> function(states) -> (priors, values).
+    leaves_per_tree: how many leaves each tree sends for evaluation per round (virtual loss keeps them
+    apart): one number for all trees, or a dict tree key -> number (1 for keys not in it).
+    More leaves = fewer, bigger requests (much faster when every request waits for a server), at the
+    cost of a slightly less precise search.
     """
     while True:
         active = [t for t in trees if not t.root.terminal and (t.root.n < t.target or not t.root.expanded)]
@@ -214,7 +218,8 @@ def run_search(
         pending = {}
         for t in active:
             seen = set()
-            for _ in range(leaves_per_tree):
+            n_leaves = leaves_per_tree.get(t.key, 1) if isinstance(leaves_per_tree, dict) else leaves_per_tree
+            for _ in range(n_leaves):
                 path, leaf = select(t.root, c_puct, fpu_reduction)
                 if leaf.terminal:
                     backup(path, leaf.terminal_z())

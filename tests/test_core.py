@@ -463,6 +463,36 @@ class TestMatch(unittest.TestCase):
         evs = {"a": heuristic_evaluator, "b": heuristic_evaluator}
         self.assertEqual(list(play_games("a", "b", 4, 8, 8, evs, ev, random.Random(1))), [])
 
+    def test_eval_sends_many_leaves_per_request(self):
+        """Training evaluation: a network sends up to 16 positions per request, the simple engine 1."""
+        import threading
+
+        from pilka.evalproc import play_games
+
+        def counting(calls):
+            def ev(states):
+                calls.append(len(states))
+                return heuristic_evaluator(states)
+
+            return ev
+
+        def play(leaves):
+            calls = {"net": [], "base": []}
+            evs = {k: counting(c) for k, c in calls.items()}
+            done = list(
+                play_games("net", "base", 2, 64, 64, evs, threading.Event(), random.Random(3), leaves=leaves)
+            )
+            self.assertEqual(len(done), 2)
+            return calls
+
+        one = play(None)
+        many = play({"net": 16})
+        self.assertEqual(max(one["net"]), 2)  # 1 per game, 2 games at once
+        self.assertGreater(max(many["net"]), 2)
+        self.assertLessEqual(max(many["net"]), 32)
+        self.assertEqual(max(many["base"]), 2)  # the simple engine is unchanged
+        self.assertLess(len(many["net"]) * 3, len(one["net"]))  # far fewer requests
+
     def test_eval_opponents(self):
         from pilka.evalproc import eval_opponents
 

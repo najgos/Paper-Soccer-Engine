@@ -32,6 +32,7 @@ def play_games(
     on_progress=None,
     pause_ev=None,
     indices=None,
+    leaves=None,
 ):
     """Plays `games` games of A against B (A alternates sides: #1 in even games, #2 in odd ones).
 
@@ -41,6 +42,7 @@ def play_games(
     on_progress(live_games) is called during the search and after every step (for a live view).
     While pause_ev is set, the games wait between steps (no search is cut short).
     indices: which game numbers to play (default: 0..games-1), e.g. the ones left when a match is resumed.
+    leaves: {tag: leaves per search round} (see run_search; default 1 for every engine).
     """
     todo = list(range(games) if indices is None else indices)
     parallel = len(todo) if parallel is None else max(1, parallel)
@@ -76,7 +78,9 @@ def play_games(
                 t.target = t.root.n + m["sims"][m["state"].to_play]
                 search.append(t)
         on_round = (lambda games=live: on_progress(games)) if on_progress is not None else None
-        run_search(search, evaluators, should_stop=stop_ev.is_set, on_round=on_round)
+        run_search(
+            search, evaluators, leaves_per_tree=leaves or 1, should_stop=stop_ev.is_set, on_round=on_round
+        )
         if watch is not None:
             watch.check()
         if stop_ev.is_set():
@@ -97,10 +101,24 @@ def play_games(
         yield from finished
 
 
-def play_match(tag_a, tag_b, games, sims_a, sims_b, evaluators, stop_ev, rng, random_steps=4, watch=None):
+def play_match(
+    tag_a, tag_b, games, sims_a, sims_b, evaluators, stop_ev, rng, random_steps=4, watch=None, leaves=None
+):
     """Plays `games` games of A against B (alternating sides). Returns A's score in 0..1."""
     done = list(
-        play_games(tag_a, tag_b, games, sims_a, sims_b, evaluators, stop_ev, rng, random_steps, watch=watch)
+        play_games(
+            tag_a,
+            tag_b,
+            games,
+            sims_a,
+            sims_b,
+            evaluators,
+            stop_ev,
+            rng,
+            random_steps,
+            watch=watch,
+            leaves=leaves,
+        )
     )
     if not done:
         return None
@@ -178,15 +196,28 @@ def eval_main(cid, settings, req_q, resp_q, game_q, eval_q, stop_ev):
             n, sims = settings["eval_games"], settings["eval_sims"]
             evaluators = {"base": heuristic_evaluator}
             results = []
+            # Networks: several leaves per request, since every request waits in the server's queue
+            # behind the self-play batches. The simple engine runs here, so it keeps 1 (as in Analysis).
+            leaves = {}
             for o in [v, *eval_opponents(v, settings["eval_opponents"])]:
                 evaluators[o] = RemoteEvaluator(cid, o, req_q, resp_q, stop_ev)
+                leaves[o] = settings["eval_leaves"]
             for o in eval_opponents(v, settings["eval_opponents"]):
-                score = play_match(v, o, n, sims, sims, evaluators, stop_ev, rng, watch=watch)
+                score = play_match(v, o, n, sims, sims, evaluators, stop_ev, rng, watch=watch, leaves=leaves)
                 if score is None:
                     break
                 results.append([o, score, n])
             s_base = play_match(
-                v, "base", n, sims, settings["baseline_sims"], evaluators, stop_ev, rng, watch=watch
+                v,
+                "base",
+                n,
+                sims,
+                settings["baseline_sims"],
+                evaluators,
+                stop_ev,
+                rng,
+                watch=watch,
+                leaves=leaves,
             )
             if s_base is None or stop_ev.is_set():
                 break  # interrupted — the match will be replayed after a resume
