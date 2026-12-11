@@ -3,7 +3,7 @@
 - Training: the tab opens and draws the charts (without starting training),
 - Analysis: a few steps, network analysis for a moment, undo / redo,
 - Play: a full game against the simple engine, then a rematch (sides swapped) against the network,
-- Match: a short match of the network against the simple engine in its own process.
+- Match: matches in their own processes (two at once), live view of a chosen game, pause, closing and resuming, deleting.
 
 Data goes to a temporary folder (PILKA_DATA), with a small v1 network saved at the start.
 Run: .venv\\Scripts\\python tests\\smoke_gui.py   (about 1 minute)
@@ -15,6 +15,7 @@ import sys
 import tempfile
 import time
 import traceback
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Labels contain symbols such as ⏸ that a Windows console code page cannot print.
@@ -146,6 +147,9 @@ def main():
     check(p.phase == "over", "Play: full game against the network (rematch)")
 
     # --- Match ---
+    from pilka.gui.tab_match import MatchTab
+    from pilka.matchproc import load_matches
+
     mt = w.match
     w.tabs.setCurrentWidget(mt)
     mt.refresh_engines()
@@ -155,36 +159,105 @@ def main():
     mt.sims_sb.setValue(8)
     mt.random_sb.setValue(2)
     mt.parallel_sb.setValue(2)
-    history_before = mt.history.count()
-    mt.start()
-    check(wait(app, 180, lambda: not mt.running()), "Match: the match finished")
-    check(len(mt.results) == 4 and mt.games_list.count() == 4, f"Match: 4 games played ({len(mt.results)})")
-    check(mt.history.count() == history_before + 1, "Match: result added to the history")
-    check(os.path.exists(os.path.join(config.DATA, "matches.jsonl")), "Match: history saved to disk")
+    mt.start_new()
+    first = mt.run()
+    check(wait(app, 180, lambda: not first.running()), "Match: the match finished")
+    check(
+        len(first.results) == 4 and mt.games_list.count() == 4,
+        f"Match: 4 games played ({len(first.results)})",
+    )
+    check(first.finished() and "finished" in mt.match_list.currentItem().text(), "Match: marked as finished")
+    saved = {r["id"]: r for r in load_matches()}
+    check(saved.get(first.id, {}).get("status") == "finished", "Match: saved to disk")
     check("Elo" in mt.lbl_elo.text(), f"Match: Elo shown ({mt.lbl_elo.text()})")
-    check(mt.live_updates > 0, f"Match: live board updated ({mt.live_updates} times)")
     mt.games_list.setCurrentRow(0)
     dirs = mt.games_list.item(0).data(Qt.UserRole)
     mt._open_in_analysis()
     wait(app, 0.3)
     check(w.tabs.currentWidget() is a and a.dirs == dirs, "Match: game opened in Analysis")
     w.tabs.setCurrentWidget(mt)
-    mt.games_sb.setValue(40)
+
+    # two matches at once; the second one is watched, paused, and a chosen game is followed
+    mt.games_sb.setValue(200)  # still running when the window closes
     mt.sims_sb.setValue(40)
-    mt.start()
-    check(wait(app, 60, lambda: mt.live_updates > 0), "Match: live view started")
-    check(mt.sides_lbl.isVisible() and "#1" in mt.sides_lbl.text(), "Match: sides shown above the board")
-    mt.toggle_pause()
+    mt.parallel_sb.setValue(8)
+    mt.start_new()
+    long1 = mt.run()
+    mt.games_sb.setValue(30)
+    mt.start_new()
+    long2 = mt.run()
+    check(mt.running_count() == 2 and long1.running(), "Match: two matches run at once")
+    live0 = mt.live_updates
+    check(wait(app, 60, lambda: mt.live_updates > live0), "Match: live view started")
+    check(
+        wait(app, 5, lambda: mt.sides_lbl.isVisible() and "#1" in mt.sides_lbl.text()),
+        "Match: sides shown above the board",
+    )
+    check(wait(app, 30, lambda: mt.watch_combo.count() > 2), "Match: the games in progress can be chosen")
+    pick = mt.watch_combo.itemData(mt.watch_combo.count() - 1)
+    mt.watch_combo.setCurrentIndex(mt.watch_combo.count() - 1)
+    check(
+        wait(app, 10, lambda: (long2.detail or [None])[0] == pick or pick not in dict(long2.summary)),
+        f"Match: the chosen game {pick + 1} is shown live",
+    )
+    mt.pause_or_resume()
     wait(app, 2)  # the games finish their current step
-    paused_games, paused_live = len(mt.results), mt.live_updates
+    paused_games, paused_live = len(long2.results), mt.live_updates
     wait(app, 3)
-    check(len(mt.results) == paused_games, "Match: no games finish while paused")
+    check(len(long2.results) == paused_games, "Match: no games finish while paused")
     check("Paused" in mt.lbl_progress.text(), f"Match: pause shown ({mt.lbl_progress.text()})")
     check(mt.live_updates - paused_live <= 1, "Match: the live board stops while paused")
-    mt.toggle_pause()
-    check(wait(app, 30, lambda: mt.live_updates > paused_live + 2), "Match: games continue after Resume")
-    mt.stop()
-    check(wait(app, 60, lambda: not mt.running()), "Match: a running match can be stopped")
+    mt.pause_or_resume()
+    check(
+        wait(app, 60, lambda: mt.live_updates > paused_live + 1),
+        f"Match: games continue after Resume ({mt.live_updates - paused_live} updates, live={mt.live_mode}, "
+        f"paused={long2.paused()}, running={long2.running()}, games={len(long2.results)}, "
+        f"in progress={long2.summary}, watched={(long2.detail or [None])[0]}, new={long2.detail_new})",
+    )
+    check(wait(app, 180, lambda: len(long2.results) > 0), "Match: a game finished during the match")
+    mt.games_list.setCurrentRow(0)
+    check(not mt.live_mode and mt.live_btn.isEnabled(), "Match: a picked game stops the live view")
+    before = mt.live_updates
+    wait(app, 1)
+    check(mt.live_updates == before, "Match: the picked game stays on the board")
+    mt.live_btn.click()
+    check(wait(app, 30, lambda: mt.live_updates > before), "Match: Back to live view follows the games again")
+
+    # closing the window (here: the tab) keeps both matches as unfinished; a new tab resumes one
+    mt.pause_or_resume()  # paused when closed
+    mt.shutdown()
+    played = {long1.id: len(long1.results), long2.id: len(long2.results)}  # incl. games ended while closing
+    check(not long1.running() and not long2.running(), "Match: closing stops all matches")
+    saved = {r["id"]: r for r in load_matches()}
+    check(
+        all(saved[i]["status"] == "unfinished" and len(saved[i]["results"]) == n for i, n in played.items()),
+        f"Match: unfinished matches saved with their games "
+        f"({[(saved[i]['status'], len(saved[i]['results']), n) for i, n in played.items()]})",
+    )
+    mt2 = MatchTab()
+    mt2.show()
+    texts = [mt2.match_list.item(i).text() for i in range(mt2.match_list.count())]
+    check(sum("can be resumed" in t for t in texts) == 2, "Match: unfinished matches listed after a restart")
+    check(any("· finished" in t for t in texts), "Match: the finished match is listed as finished")
+    mt2.selected = long2.id
+    mt2._rebuild_match_list()
+    mt2._show_selected()
+    check(mt2.pause_btn.isEnabled() and "Resume" in mt2.pause_btn.text(), "Match: Resume offered")
+    mt2.pause_or_resume()
+    resumed = mt2.run()
+    check(resumed.running(), "Match: resumed")
+    n0 = len(resumed.results)
+    check(wait(app, 180, lambda: len(resumed.results) > n0), "Match: the resumed match plays on")
+    numbers = [r[0] for r in resumed.results]
+    check(len(numbers) == len(set(numbers)), "Match: no game is played twice")
+    mt2.stop_selected()
+    check(wait(app, 60, lambda: not resumed.running()), "Match: a running match can be stopped")
+    with mock.patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+        mt2.delete_selected()
+    check(resumed.id not in {r["id"] for r in load_matches()}, "Match: a deleted match is gone from the disk")
+    check(mt2.match_list.count() == len(texts) - 1, "Match: and from the list")
+    mt2.shutdown()
+    mt2.deleteLater()
     a.analyze_btn.setChecked(False)
 
     w.close()

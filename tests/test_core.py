@@ -301,8 +301,7 @@ class TestMatch(unittest.TestCase):
             final, _ = replay(m["dirs"])
             self.assertEqual((final.winner, final.reason), (m["state"].winner, m["state"].reason))
 
-    def test_live_view_follows_one_game(self):
-        """The live view sends steps of one game in progress until it ends, then switches to another."""
+    def _live_messages(self, watch=None, games=4, parallel=2):
         import threading
 
         from pilka.evalproc import play_games
@@ -317,31 +316,92 @@ class TestMatch(unittest.TestCase):
             play_games(
                 "a",
                 "b",
-                4,
+                games,
                 8,
                 8,
                 evs,
                 threading.Event(),
                 random.Random(2),
-                parallel=2,
-                on_progress=LiveView(q, 0),
+                parallel=parallel,
+                on_progress=LiveView(q, watch, every=0),
             )
         )
-        finished_at = {}
-        for m in done:
-            finished_at[m["index"]] = len(m["dirs"])
+        return q, {m["index"]: len(m["dirs"]) for m in done}
+
+    def test_live_view_follows_one_game(self):
+        """Automatic view: one game in progress until it ends, then another; plus the list of games in progress."""
+        q, length = self._live_messages()
         self.assertTrue(q)
         order = []
-        for _, index, dirs, _side_a, pol, q_val, _to_play, in_progress in q:
+        for kind, summary, detail in q:
+            self.assertEqual(kind, "live")
+            index, dirs, _side_a, pol, q_val, _to_play = detail
             if not order or order[-1] != index:
                 self.assertNotIn(index, order, "the view went back to a game it had left")
                 order.append(index)
-            self.assertLess(len(dirs), finished_at[index])
+            self.assertLess(len(dirs), length[index])
             # Right after a step the new search has not started yet: no visits, no arrows.
             self.assertTrue(abs(sum(pol) - 1.0) < 1e-4 or sum(pol) == 0.0)
             self.assertTrue(-1.0 <= q_val <= 1.0)
-            self.assertTrue(1 <= in_progress <= 2)  # parallel=2
+            self.assertTrue(1 <= len(summary) <= 2)  # parallel=2
+            self.assertIn((index, len(dirs)), summary)
         self.assertGreater(len(order), 1)
+
+    def test_live_view_shows_the_chosen_game(self):
+        class Watch:
+            value = 1
+
+        q, _ = self._live_messages(watch=Watch())
+        shown = [detail[0] for _, summary, detail in q if any(i == 1 for i, _ in summary)]
+        self.assertTrue(shown)
+        self.assertTrue(all(i == 1 for i in shown), "while game 2 is in progress, the view shows it")
+
+    def test_saved_matches(self):
+        """Matches are saved per file, loaded back, deleted; the old score-only history is converted."""
+        import json
+
+        from pilka import matchproc
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(config, "DATA", tmp):
+            with open(os.path.join(tmp, "matches.jsonl"), "w", encoding="utf-8") as f:
+                old = {
+                    "a": "v4",
+                    "b": "v3",
+                    "games": 20,
+                    "wins_a": 13,
+                    "sims": 100,
+                    "random_steps": 4,
+                    "t": 5,
+                }
+                f.write(json.dumps(old) + "\n")
+            spec = {"key_a": 2, "key_b": "baseline", "a": "v2", "b": "simple engine", "games": 6}
+            spec.update(sims=8, random_steps=2, parallel=2)
+            rec = matchproc.new_record(spec)
+            rec["results"] = [[0, True, P1, [0, 1], "goal"], [3, False, P2, [4], "blocked"]]
+            matchproc.save_match(rec)
+            loaded = {r["id"]: r for r in matchproc.load_matches()}
+            self.assertEqual(len(loaded), 2)
+            self.assertEqual(loaded[rec["id"]]["results"], rec["results"])
+            self.assertEqual(matchproc.match_score(loaded[rec["id"]]), (2, 1))
+            converted = next(r for r in loaded.values() if r["id"] != rec["id"])
+            self.assertEqual(converted["status"], "finished")
+            self.assertEqual(matchproc.match_score(converted), (20, 13))
+            self.assertFalse(os.path.exists(os.path.join(tmp, "matches.jsonl")))
+            self.assertEqual(len(matchproc.load_matches()), 2)  # converted only once
+            matchproc.delete_match(rec["id"])
+            self.assertEqual([r["id"] for r in matchproc.load_matches()], [converted["id"]])
+
+    def test_resume_plays_only_the_remaining_games(self):
+        import threading
+
+        from pilka.evalproc import play_games
+
+        evs = {"a": heuristic_evaluator, "b": heuristic_evaluator}
+        done = list(
+            play_games("a", "b", 6, 8, 8, evs, threading.Event(), random.Random(5), indices=[1, 4, 5])
+        )
+        self.assertEqual(sorted(m["index"] for m in done), [1, 4, 5])
+        self.assertEqual({m["index"]: m["side_a"] for m in done}, {1: P2, 4: P1, 5: P2})
 
     def test_pause_waits_and_resume_continues(self):
         import threading

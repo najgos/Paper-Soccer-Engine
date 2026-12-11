@@ -29,6 +29,7 @@ def play_games(
     parallel=None,
     on_progress=None,
     pause_ev=None,
+    indices=None,
 ):
     """Plays `games` games of A against B (A alternates sides: #1 in even games, #2 in odd ones).
 
@@ -37,9 +38,11 @@ def play_games(
     "state" and "dirs". Stops early when stop_ev is set.
     on_progress(live_games) is called during the search and after every step (for a live view).
     While pause_ev is set, the games wait between steps (no search is cut short).
+    indices: which game numbers to play (default: 0..games-1), e.g. the ones left when a match is resumed.
     """
-    parallel = games if parallel is None else max(1, parallel)
-    next_game = 0
+    todo = list(range(games) if indices is None else indices)
+    parallel = len(todo) if parallel is None else max(1, parallel)
+    todo.reverse()  # popped from the end: lowest numbers first
     live = []
     while not stop_ev.is_set():
         if pause_ev is not None and pause_ev.is_set():
@@ -47,7 +50,8 @@ def play_games(
                 watch.check()
             time.sleep(0.1)
             continue
-        while len(live) < parallel and next_game < games:
+        while len(live) < parallel and todo:
+            next_game = todo.pop()
             side_a = P1 if next_game % 2 == 0 else P2
             trees = {side_a: Tree(State(), key=tag_a), 1 - side_a: Tree(State(), key=tag_b)}
             sims = {side_a: sims_a, 1 - side_a: sims_b}
@@ -61,7 +65,6 @@ def play_games(
                     "dirs": [],
                 }
             )
-            next_game += 1
         if not live:
             break
         search = []
