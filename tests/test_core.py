@@ -463,6 +463,37 @@ class TestMatch(unittest.TestCase):
         evs = {"a": heuristic_evaluator, "b": heuristic_evaluator}
         self.assertEqual(list(play_games("a", "b", 4, 8, 8, evs, ev, random.Random(1))), [])
 
+    def test_eval_opponents(self):
+        from pilka.evalproc import eval_opponents
+
+        self.assertEqual(eval_opponents(10, [1, 3, 6]), [9, 7, 4])
+        self.assertEqual(eval_opponents(4, [1, 3, 6]), [3, 1])
+        self.assertEqual(eval_opponents(1, [1, 3, 6]), [0])
+
+    def test_fit_elo_chain(self):
+        """With only matches against the previous version the fit is the old chain (plus a virtual draw)."""
+        from pilka.evalproc import fit_elo
+        from pilka.matchproc import score_to_elo
+
+        entries = [{"v": 0, "elo": 0.0, "prev": None}, {"v": 1, "prev": 0.75}, {"v": 2, "prev": 0.5}]
+        elo = fit_elo(entries, default_games=20)
+        step = score_to_elo((0.75 * 20 + 0.5) / 21)
+        self.assertAlmostEqual(elo[0], 0.0)
+        self.assertAlmostEqual(elo[1], step, delta=0.1)
+        self.assertAlmostEqual(elo[2], step, delta=0.1)
+
+    def test_fit_elo_uses_longer_matches(self):
+        """Chain steps of +190 each, but v3 only scores 50% against v0: the fit shrinks the gaps."""
+        from pilka.evalproc import fit_elo
+
+        chain = [{"v": v, "vs": [[v - 1, 0.75, 20]]} for v in (1, 2, 3)]
+        alone = fit_elo([{"v": 0}, *chain])
+        both = fit_elo([{"v": 0}, *chain[:2], {"v": 3, "vs": [[2, 0.75, 20], [0, 0.5, 20]]}])
+        self.assertGreater(alone[3], 500)
+        self.assertLess(both[3], alone[3] / 2)
+        self.assertTrue(0 < both[1] < both[2] < both[3])
+        self.assertAlmostEqual(both[0], 0.0)
+
     def test_elo_interval(self):
         from pilka.matchproc import elo_estimate, score_interval
 

@@ -76,8 +76,16 @@ The charts always measure the value loss against Z, so the history stays compara
 
 ### 6. Measuring strength (`pilka/evalproc.py`)
 Every hour of training a new version is saved (`data/versions/net_vNNNN.pt`) and plays an
-evaluation match: 20 games against the previous version (→ Elo; v0 = 0) and 20 against the simple engine
-(`pilka/baseline.py`: MCTS without a network that only evaluates the distance to the goal).
+evaluation: 20 games against each of the versions 1, 3 and 6 back (`eval_opponents`) and 20 against the
+simple engine (`pilka/baseline.py`: MCTS without a network that only evaluates the distance to the goal).
+
+Elo (v0 = 0) is fitted to all these results together (`fit_elo`, the Elo / Bradley–Terry model): the
+values that best explain every score at once. Earlier the program only compared each version with the
+previous one and added up the differences (“chain”). The error of every 20-game match then piled up,
+and a version that only learned to beat its predecessor looked like progress. In this project the chain
+showed v11 about 400 Elo above v7, while 100-game matches in the Match tab gave about +60. A match
+against a version 6 back checks the whole gap at once, so a new result can also move the Elo of older
+versions. Versions evaluated before this change only have the match against the previous version.
 
 ## Progress safety
 
@@ -98,7 +106,8 @@ games are longer. One night of training (8 h) ≈ 1.5 million positions and 8 ne
 - “Score vs simple engine” should climb towards 100% after a few to a dozen hours.
 - The value loss falls quickly at first and may then even rise slightly — games become more balanced
   and harder to predict. Elo and the score against the simple engine matter more.
-- Elo is computed as a “chain” (each version against the previous one), so it is approximate.
+- Elo comes from 20-game matches, so every point is uncertain by roughly ±100; look at the trend over
+  several versions. To compare two versions precisely, play 100 games in the Match tab.
 
 ## Overfitting — how to spot it
 
@@ -142,7 +151,9 @@ overfitting after 20 min → `weight_decay` 0.05, `value_weight` 0.5, `train_rat
 `value_fraction` 0.1 and `buffer_size` 400k (fresh-game value loss 1.30 → 1.13, still above 1.0) →
 after 3 h 20 min `buffer_size` 600k (gap 0.30, Elo jumped to 900) → after 9 h the fresh-game value loss
 plateaued at ~1.10: the value guessed the winner no better than a coin flip in most of the game and did
-worse than the simple distance-to-goal rule near the end → Q+Z value target, `q_mix` 0.5.
+worse than the simple distance-to-goal rule near the end → Q+Z value target, `q_mix` 0.5 → 100-game
+matches showed v12 only ~55 Elo above v7 although the chained Elo said ~400 → Elo fitted to matches
+against the versions 1, 3 and 6 back.
 
 Change one or two settings at a time and watch the charts for 15–20 minutes. The best network version
 can always be chosen in the Play and Analysis tabs.

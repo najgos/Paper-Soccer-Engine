@@ -38,6 +38,7 @@ DEFAULTS = {
     "save_minutes": 5,  # checkpoint saved every this many minutes
     "version_minutes": 60,  # every this many minutes of training: new network version and evaluation match
     "eval_games": 20,  # games in an evaluation match (per opponent)
+    "eval_opponents": [1, 3, 6],  # a new version plays the versions this many back (and the simple engine)
     "eval_sims": 100,
     "baseline_sims": 400,  # simple engine simulations in the evaluation match
 }

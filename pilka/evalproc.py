@@ -1,7 +1,9 @@
-"""Evaluation matches: the new network version against the previous one and against the simple engine.
+"""Evaluation matches: the new network version against several older versions and the simple engine.
 
-Started automatically after every new version is saved. The score against
-the previous version is converted to Elo (v0 = 0 Elo).
+Started automatically after every new version is saved. Each new version plays the versions
+1, 3 and 6 back (setting eval_opponents). The Elo of every version is then fitted to all these
+results together (fit_elo, v0 = 0 Elo). Comparing only with the previous version, as before,
+added up the error of every step; a match against an older version checks the whole gap at once.
 """
 
 import math
@@ -110,6 +112,58 @@ def elo_diff(score):
     return 400.0 * math.log10(s / (1.0 - s))
 
 
+def eval_opponents(v, offsets):
+    """The older versions version v plays in its evaluation (offsets = how many versions back)."""
+    return sorted({v - o for o in offsets if o > 0 and v - o >= 0}, reverse=True)
+
+
+def match_results(entry, default_games=20):
+    """[[opponent, score, games], ...] of one entry of the Elo history.
+
+    Entries from older versions of the program only have "prev" (the score against v-1).
+    """
+    if entry.get("vs") is not None:
+        return entry["vs"]
+    if entry.get("prev") is not None:
+        return [[entry["v"] - 1, entry["prev"], default_games]]
+    return []
+
+
+def fit_elo(entries, default_games=20):
+    """Elo of every version that best explains all evaluation results together (v0 = 0).
+
+    The Bradley-Terry / Elo model: A scores 1 / (1 + 10^(-(Ra - Rb) / 400)) against B on average.
+    Every result counts with its number of games plus one virtual draw, so a 20:0 score does not
+    give an infinite difference. Solved by Newton steps on one version at a time.
+    """
+    k = math.log(10) / 400.0
+    links = {}  # version -> [(opponent, score, games)] from that version's point of view
+    for e in entries:
+        for o, score, n in match_results(e, default_games):
+            s = (score * n + 0.5) / (n + 1)
+            links.setdefault(e["v"], []).append((o, s, n + 1))
+            links.setdefault(o, []).append((e["v"], 1.0 - s, n + 1))
+    elo = {v: 0.0 for v in links}
+    elo[0] = 0.0
+    order = sorted(links)
+    for _ in range(500):
+        biggest = 0.0
+        for v in order:
+            if v == 0:
+                continue
+            g = h = 0.0
+            for o, s, n in links[v]:
+                p = 1.0 / (1.0 + 10.0 ** (-(elo[v] - elo[o]) / 400.0))
+                g += n * (s - p) * k
+                h += n * p * (1.0 - p) * k * k
+            step = max(-400.0, min(400.0, g / h)) if h > 0 else 0.0
+            elo[v] += step
+            biggest = max(biggest, abs(step))
+        if biggest < 0.01:
+            break
+    return elo
+
+
 def eval_main(cid, settings, req_q, resp_q, game_q, eval_q, stop_ev):
     lower_priority()
     rng = random.Random()
@@ -121,19 +175,22 @@ def eval_main(cid, settings, req_q, resp_q, game_q, eval_q, stop_ev):
                 v = eval_q.get(timeout=0.5)
             except queue.Empty:
                 continue
-            evaluators = {
-                v: RemoteEvaluator(cid, v, req_q, resp_q, stop_ev),
-                v - 1: RemoteEvaluator(cid, v - 1, req_q, resp_q, stop_ev),
-                "base": heuristic_evaluator,
-            }
             n, sims = settings["eval_games"], settings["eval_sims"]
-            s_prev = play_match(v, v - 1, n, sims, sims, evaluators, stop_ev, rng, watch=watch)
+            evaluators = {"base": heuristic_evaluator}
+            results = []
+            for o in [v, *eval_opponents(v, settings["eval_opponents"])]:
+                evaluators[o] = RemoteEvaluator(cid, o, req_q, resp_q, stop_ev)
+            for o in eval_opponents(v, settings["eval_opponents"]):
+                score = play_match(v, o, n, sims, sims, evaluators, stop_ev, rng, watch=watch)
+                if score is None:
+                    break
+                results.append([o, score, n])
             s_base = play_match(
                 v, "base", n, sims, settings["baseline_sims"], evaluators, stop_ev, rng, watch=watch
             )
-            if s_prev is None or s_base is None or stop_ev.is_set():
+            if s_base is None or stop_ev.is_set():
                 break  # interrupted — the match will be replayed after a resume
-            game_q.put(("eval", v, s_prev, s_base))
+            game_q.put(("eval", v, results, s_base))
     finally:
         game_q.put(("bye", cid))
         req_q.cancel_join_thread()

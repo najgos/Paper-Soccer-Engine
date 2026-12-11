@@ -260,8 +260,8 @@ class Trainer:
                 )
                 self.game_times.append(time.time())
             elif kind == "eval":
-                _, v, s_prev, s_base = msg
-                self._record_eval(v, s_prev, s_base)
+                _, v, results, s_base = msg
+                self._record_eval(v, results, s_base)
             elif kind == "bye" and byes is not None:
                 byes.add(msg[1])
 
@@ -288,15 +288,22 @@ class Trainer:
         a[2] += len(zs)
         self.buffer.add(planes, pis, zs, ts)
 
-    def _record_eval(self, v, s_prev, s_base):
-        from .evalproc import elo_diff
+    def _record_eval(self, v, results, s_base):
+        """Stores the evaluation of version v and fits the Elo of all versions again.
+
+        results: [[opponent version, score, games], ...]. Every new result can move the Elo of older
+        versions too (e.g. v13 against v7 shows how much v8..v12 really gained together).
+        """
+        from .evalproc import fit_elo
 
         elo = self.st["hist"]["elo"]
-        prev = next((e for e in elo if e["v"] == v - 1), None)
-        base_elo = prev["elo"] if prev else 0.0
-        entry = {"v": v, "elo": round(base_elo + elo_diff(s_prev), 1), "prev": s_prev, "base": s_base}
+        s_prev = next((s for o, s, _ in results if o == v - 1), None)
+        entry = {"v": v, "elo": 0.0, "prev": s_prev, "vs": results, "base": s_base}
         elo[:] = [e for e in elo if e["v"] != v] + [entry]
         elo.sort(key=lambda e: e["v"])
+        fitted = fit_elo(elo, self.s["eval_games"])
+        for e in elo:
+            e["elo"] = round(fitted.get(e["v"], e["elo"]), 1)
         self._send_history()
 
     # ---------- learning ----------

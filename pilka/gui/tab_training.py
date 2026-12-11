@@ -215,7 +215,12 @@ class TrainingTab(QWidget):
             labelOpts={"position": 0.03, "color": "#616161"},
         )
         self.plot_val.addItem(guess)
-        self.plot_elo = self._plot("Strength (Elo)", "version")
+        self.plot_elo = self._plot("Strength (Elo, fitted to matches against older versions)", "version")
+        self.plot_elo.setToolTip(
+            "Each new version plays 20 games against the versions 1, 3 and 6 back (setting eval_opponents).\n"
+            "The Elo of all versions is fitted to all these results together, so a new result can also move\n"
+            "older points. Versions evaluated before this change only played the previous version."
+        )
         self.curve_elo = self.plot_elo.plot(
             pen=pg.mkPen("#2e7d32", width=2), symbol="o", symbolSize=6, symbolBrush="#2e7d32"
         )
@@ -405,7 +410,8 @@ class TrainingTab(QWidget):
         if elo:
             self.curve_elo.setData([e["v"] for e in elo], [e["elo"] for e in elo])
             last = elo[-1]
-            self.stat_labels["elo"].setText(f"{last['elo']:.0f} (v{last['v']})")
+            vs = ", ".join(f"v{o}: {100 * sc:.0f}%" for o, sc, _ in last.get("vs") or [])
+            self.stat_labels["elo"].setText(f"{last['elo']:.0f} (v{last['v']}{'; ' + vs if vs else ''})")
             base = [e for e in elo if e.get("base") is not None]
             if base:
                 self.curve_base.setData([e["v"] for e in base], [100 * e["base"] for e in base])
