@@ -183,7 +183,7 @@ def main():
     mt.parallel_sb.setValue(8)
     mt.start_new()
     long1 = mt.run()
-    mt.games_sb.setValue(30)
+    mt.games_sb.setValue(150)  # enough games that it is still running at the end (short games on CI)
     mt.start_new()
     long2 = mt.run()
     check(mt.running_count() == 2 and long1.running(), "Match: two matches run at once")
