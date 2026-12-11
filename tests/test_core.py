@@ -301,6 +301,72 @@ class TestMatch(unittest.TestCase):
             final, _ = replay(m["dirs"])
             self.assertEqual((final.winner, final.reason), (m["state"].winner, m["state"].reason))
 
+    def test_live_view_follows_one_game(self):
+        """The live view sends steps of one game in progress until it ends, then switches to another."""
+        import threading
+
+        from pilka.evalproc import play_games
+        from pilka.matchproc import LiveView
+
+        class ListQueue(list):
+            put = list.append
+
+        q = ListQueue()
+        evs = {"a": heuristic_evaluator, "b": heuristic_evaluator}
+        done = list(
+            play_games(
+                "a",
+                "b",
+                4,
+                8,
+                8,
+                evs,
+                threading.Event(),
+                random.Random(2),
+                parallel=2,
+                on_progress=LiveView(q, 0),
+            )
+        )
+        finished_at = {}
+        for m in done:
+            finished_at[m["index"]] = len(m["dirs"])
+        self.assertTrue(q)
+        order = []
+        for _, index, dirs, _side_a, pol, q_val, _to_play, in_progress in q:
+            if not order or order[-1] != index:
+                self.assertNotIn(index, order, "the view went back to a game it had left")
+                order.append(index)
+            self.assertLess(len(dirs), finished_at[index])
+            # Right after a step the new search has not started yet: no visits, no arrows.
+            self.assertTrue(abs(sum(pol) - 1.0) < 1e-4 or sum(pol) == 0.0)
+            self.assertTrue(-1.0 <= q_val <= 1.0)
+            self.assertTrue(1 <= in_progress <= 2)  # parallel=2
+        self.assertGreater(len(order), 1)
+
+    def test_pause_waits_and_resume_continues(self):
+        import threading
+        import time
+
+        from pilka.evalproc import play_games
+
+        pause = threading.Event()
+        pause.set()
+        threading.Timer(0.4, pause.clear).start()
+        evs = {"a": heuristic_evaluator, "b": heuristic_evaluator}
+        t0 = time.time()
+        first = next(play_games("a", "b", 2, 8, 8, evs, threading.Event(), random.Random(3), pause_ev=pause))
+        self.assertGreaterEqual(time.time() - t0, 0.35)  # nothing was played during the pause
+        self.assertTrue(first["state"].over)
+
+    def test_one_game_at_once_plays_in_order(self):
+        import threading
+
+        from pilka.evalproc import play_games
+
+        evs = {"a": heuristic_evaluator, "b": heuristic_evaluator}
+        done = play_games("a", "b", 3, 8, 8, evs, threading.Event(), random.Random(4), parallel=1)
+        self.assertEqual([m["index"] for m in done], [0, 1, 2])
+
     def test_play_games_stops(self):
         import threading
 

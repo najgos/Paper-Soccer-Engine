@@ -7,6 +7,7 @@ the previous version is converted to Elo (v0 = 0 Elo).
 import math
 import queue
 import random
+import time
 
 from .baseline import heuristic_evaluator
 from .game import P1, P2, State
@@ -15,18 +16,37 @@ from .selfplay import ParentWatch, RemoteEvaluator, lower_priority
 
 
 def play_games(
-    tag_a, tag_b, games, sims_a, sims_b, evaluators, stop_ev, rng, random_steps=4, watch=None, parallel=None
+    tag_a,
+    tag_b,
+    games,
+    sims_a,
+    sims_b,
+    evaluators,
+    stop_ev,
+    rng,
+    random_steps=4,
+    watch=None,
+    parallel=None,
+    on_progress=None,
+    pause_ev=None,
 ):
     """Plays `games` games of A against B (A alternates sides: #1 in even games, #2 in odd ones).
 
     At most `parallel` games are in progress at once (all of them if None), so their positions go to
     the network in shared batches. Yields every finished game as a dict with "index", "side_a",
     "state" and "dirs". Stops early when stop_ev is set.
+    on_progress(live_games) is called during the search and after every step (for a live view).
+    While pause_ev is set, the games wait between steps (no search is cut short).
     """
     parallel = games if parallel is None else max(1, parallel)
     next_game = 0
     live = []
     while not stop_ev.is_set():
+        if pause_ev is not None and pause_ev.is_set():
+            if watch is not None:
+                watch.check()
+            time.sleep(0.1)
+            continue
         while len(live) < parallel and next_game < games:
             side_a = P1 if next_game % 2 == 0 else P2
             trees = {side_a: Tree(State(), key=tag_a), 1 - side_a: Tree(State(), key=tag_b)}
@@ -50,7 +70,8 @@ def play_games(
             if len(t.root.legal) > 1:
                 t.target = t.root.n + m["sims"][m["state"].to_play]
                 search.append(t)
-        run_search(search, evaluators, should_stop=stop_ev.is_set)
+        on_round = (lambda games=live: on_progress(games)) if on_progress is not None else None
+        run_search(search, evaluators, should_stop=stop_ev.is_set, on_round=on_round)
         if watch is not None:
             watch.check()
         if stop_ev.is_set():
@@ -64,6 +85,8 @@ def play_games(
             m["dirs"].append(d)
             for tr in m["trees"].values():
                 tr.advance(d)
+        if on_progress is not None:
+            on_progress(live)
         finished = [m for m in live if m["state"].over]
         live = [m for m in live if not m["state"].over]
         yield from finished

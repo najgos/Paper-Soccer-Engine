@@ -52,8 +52,43 @@ def engine_label(key):
     return f"v{key}"
 
 
-def match_main(key_a, key_b, games, sims, random_steps, parallel, out_q, stop_ev):
-    """Process entry point: plays the match and sends ("game", ...), then ("done",) or ("error", text)."""
+class LiveView:
+    """Sends the progress of one game in progress (the same one until it ends) for the live board."""
+
+    def __init__(self, out_q, every=0.2):
+        self.out_q, self.every = out_q, every
+        self.index = None
+        self.last = 0.0
+
+    def __call__(self, live):
+        now = time.time()
+        if now - self.last < self.every or not live:
+            return
+        self.last = now
+        m = next((g for g in live if g["index"] == self.index), None)
+        if m is None:
+            m = min(live, key=lambda g: g["index"])
+            self.index = m["index"]
+        st = m["state"]
+        if st.over:
+            return  # the end arrives as a "game" message
+        tree = m["trees"][st.to_play]
+        self.out_q.put(
+            (
+                "live",
+                m["index"],
+                list(m["dirs"]),
+                m["side_a"],
+                tree.visit_policy(),
+                tree.root.q_value(),
+                st.to_play,
+                sum(1 for g in live if not g["state"].over),  # games in progress
+            )
+        )
+
+
+def match_main(key_a, key_b, games, sims, random_steps, parallel, out_q, stop_ev, pause_ev=None):
+    """Process entry point: sends ("live", ...) and ("game", ...) messages, then ("done",) or ("error", text)."""
     try:
         from .engine import get_evaluator
         from .evalproc import play_games
@@ -71,6 +106,8 @@ def match_main(key_a, key_b, games, sims, random_steps, parallel, out_q, stop_ev
             rng,
             random_steps=random_steps,
             parallel=parallel,
+            on_progress=LiveView(out_q),
+            pause_ev=pause_ev,
         ):
             st = m["state"]
             out_q.put(("game", m["index"], st.winner == m["side_a"], m["side_a"], m["dirs"], st.reason))

@@ -17,6 +17,8 @@ import time
 import traceback
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Labels contain symbols such as ⏸ that a Windows console code page cannot print.
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 # Only the main process creates the folder. Processes started by the GUI (spawn) import this file
 # again as "__mp_main__"; they inherit PILKA_DATA and must not switch to a new, empty folder.
 if __name__ == "__main__":
@@ -152,6 +154,7 @@ def main():
     mt.games_sb.setValue(4)
     mt.sims_sb.setValue(8)
     mt.random_sb.setValue(2)
+    mt.parallel_sb.setValue(2)
     history_before = mt.history.count()
     mt.start()
     check(wait(app, 180, lambda: not mt.running()), "Match: the match finished")
@@ -159,13 +162,27 @@ def main():
     check(mt.history.count() == history_before + 1, "Match: result added to the history")
     check(os.path.exists(os.path.join(config.DATA, "matches.jsonl")), "Match: history saved to disk")
     check("Elo" in mt.lbl_elo.text(), f"Match: Elo shown ({mt.lbl_elo.text()})")
+    check(mt.live_updates > 0, f"Match: live board updated ({mt.live_updates} times)")
     mt.games_list.setCurrentRow(0)
     dirs = mt.games_list.item(0).data(Qt.UserRole)
     mt._open_in_analysis()
     wait(app, 0.3)
     check(w.tabs.currentWidget() is a and a.dirs == dirs, "Match: game opened in Analysis")
+    w.tabs.setCurrentWidget(mt)
+    mt.games_sb.setValue(40)
+    mt.sims_sb.setValue(40)
     mt.start()
+    check(wait(app, 60, lambda: mt.live_updates > 0), "Match: live view started")
+    check(mt.sides_lbl.isVisible() and "#1" in mt.sides_lbl.text(), "Match: sides shown above the board")
+    mt.toggle_pause()
+    wait(app, 2)  # the games finish their current step
+    paused_games, paused_live = len(mt.results), mt.live_updates
     wait(app, 3)
+    check(len(mt.results) == paused_games, "Match: no games finish while paused")
+    check("Paused" in mt.lbl_progress.text(), f"Match: pause shown ({mt.lbl_progress.text()})")
+    check(mt.live_updates - paused_live <= 1, "Match: the live board stops while paused")
+    mt.toggle_pause()
+    check(wait(app, 30, lambda: mt.live_updates > paused_live + 2), "Match: games continue after Resume")
     mt.stop()
     check(wait(app, 60, lambda: not mt.running()), "Match: a running match can be stopped")
     a.analyze_btn.setChecked(False)
