@@ -76,6 +76,7 @@ class Slot:
         self.tree = Tree(State(), key="cur")
         self.dirs = []
         self.planes, self.pis, self.movers, self.pi_steps = [], [], [], []
+        self.qs = []  # MCTS root evaluation for the player to move (part of the value target)
         self.noised = False
         self.started = time.time()
 
@@ -141,6 +142,7 @@ def worker_main(wid, settings, req_q, resp_q, game_q, live_q, stop_ev):
                     s.pis.append(actual_to_canonical(pi, r.to_play))
                     s.movers.append(r.to_play)
                     s.pi_steps.append(len(s.dirs))
+                    s.qs.append(r.q_value())
                     temp = 1.0 if len(s.dirs) < temp_steps else 0.0
                     d = s.tree.choose(temp, rng)
                 s.tree.advance(d)
@@ -168,8 +170,10 @@ def _finish(wid, slot, end, game_q):
         zs = np.array([1.0 if m == end.winner else -1.0 for m in slot.movers], np.float32)
         planes = np.stack(slot.planes)
         pis = np.stack(slot.pis).astype(np.float32)
+        qs = np.array(slot.qs, np.float32)
     else:
         zs = np.zeros(0, np.float32)
         planes = np.zeros((0,), np.uint8)
         pis = np.zeros((0, 8), np.float32)
-    game_q.put(("game", wid, list(slot.dirs), end.winner, end.reason, slot.pi_steps, planes, pis, zs))
+        qs = np.zeros(0, np.float32)
+    game_q.put(("game", wid, list(slot.dirs), end.winner, end.reason, slot.pi_steps, planes, pis, zs, qs))

@@ -29,6 +29,8 @@ DEFAULTS = {
     "weight_decay": 0.05,  # penalty for large weights (AdamW): protects against overfitting
     "value_weight": 0.5,  # weight of the value loss (less = less memorising of game results)
     "value_fraction": 0.1,  # fraction of a game's positions used to train the value head (AlphaGo trick)
+    # value target = (1 - q_mix) * game result + q_mix * MCTS root evaluation (0 = game result only)
+    "q_mix": 0.5,
     "buffer_size": 600_000,  # how many of the latest positions we keep for learning
     "min_buffer": 5_000,  # learning starts once the buffer has this many positions
     "train_ratio": 6.0,  # how many times (on average) each position is used for learning

@@ -23,7 +23,7 @@ from . import config
 from .encoding import FLIP_H_ARR, MIRROR_PLANES, N_PLANES
 from .game import H, W
 from .model import PilkaNet, load_model_file, pick_device, save_model_file
-from .storage import GameLog, iter_games_newest_first, samples_from_record
+from .storage import GameLog, iter_games_newest_first, samples_from_record, value_targets
 
 GATHER_WAIT = 0.010  # s: how long to wait for requests from the other processes
 MAX_BATCH = 2048  # maximum batch of positions evaluated at once on the GPU
@@ -37,6 +37,9 @@ class ReplayBuffer:
     game's positions (value_fraction, e.g. 1/10) — the AlphaGo trick: positions of one game are
     very similar and share the same result, so training the value on all of them makes the
     network memorise results. All positions train the policy.
+
+    zs: game results (used only to measure the loss, so the charts stay comparable over time);
+    ts: value targets the network is trained on (results mixed with the MCTS evaluation, see q_mix).
     """
 
     def __init__(self, capacity, value_fraction=1.0):
@@ -45,23 +48,27 @@ class ReplayBuffer:
         self.planes = np.zeros((capacity, N_PLANES, H, W), np.uint8)
         self.pis = np.zeros((capacity, 8), np.float32)
         self.zs = np.zeros(capacity, np.float32)
+        self.ts = np.zeros(capacity, np.float32)
         self.vmask = np.zeros(capacity, np.float32)
         self.size = 0
         self.pos = 0
 
-    def add(self, planes, pis, zs):
+    def add(self, planes, pis, zs, ts=None):
+        if ts is None:
+            ts = zs
         vmask = (np.random.random(len(zs)) < self.value_fraction).astype(np.float32)
         for i in range(len(zs)):
             self.planes[self.pos] = planes[i]
             self.pis[self.pos] = pis[i]
             self.zs[self.pos] = zs[i]
+            self.ts[self.pos] = ts[i]
             self.vmask[self.pos] = vmask[i]
             self.pos = (self.pos + 1) % self.cap
             self.size = min(self.size + 1, self.cap)
 
     def sample(self, n):
         idx = np.random.randint(0, self.size, n)
-        return self.planes[idx], self.pis[idx], self.zs[idx], self.vmask[idx]
+        return self.planes[idx], self.pis[idx], self.zs[idx], self.ts[idx], self.vmask[idx]
 
 
 class Trainer:
@@ -164,8 +171,9 @@ class Trainer:
             got += len(smp[2])
             if got >= need:
                 break
-        for planes, pis, zs in reversed(chunks):
-            self.buffer.add(planes, pis, zs)
+        q_mix = self.s.get("q_mix", 0.0)
+        for planes, pis, zs, qs in reversed(chunks):
+            self.buffer.add(planes, pis, zs, value_targets(zs, qs, q_mix))
 
     def model_for(self, tag):
         if tag == "cur":
@@ -236,11 +244,12 @@ class Trainer:
                 return
             kind = msg[0]
             if kind == "game":
-                _, _wid, dirs, winner, reason, pi_steps, planes, pis, zs = msg
-                self.log.append(self.st["version"], dirs, winner, reason, pi_steps, pis)
+                _, _wid, dirs, winner, reason, pi_steps, planes, pis, zs, qs = msg
+                self.log.append(self.st["version"], dirs, winner, reason, pi_steps, pis, qs)
                 if len(zs):
                     # Into the buffer only after measuring the loss on these (not yet learned) positions.
-                    self.fresh_pending.append((planes, pis, zs))
+                    ts = value_targets(zs, qs, self.s.get("q_mix", 0.0))
+                    self.fresh_pending.append((planes, pis, zs, ts))
                     self.fresh_pending_n += len(zs)
                     if self.fresh_pending_n >= FRESH_BATCH:
                         self._eval_fresh()
@@ -268,6 +277,7 @@ class Trainer:
         planes = np.concatenate([p[0] for p in self.fresh_pending])
         pis = np.concatenate([p[1] for p in self.fresh_pending])
         zs = np.concatenate([p[2] for p in self.fresh_pending])
+        ts = np.concatenate([p[3] for p in self.fresh_pending])
         self.fresh_pending, self.fresh_pending_n = [], 0
         logits, v = self.model(torch.from_numpy(planes).to(self.device).float())
         pi = torch.from_numpy(pis).to(self.device)
@@ -276,7 +286,7 @@ class Trainer:
         a[0] += float(-(pi * F.log_softmax(logits, 1)).sum())
         a[1] += float(((v - z) ** 2).sum())
         a[2] += len(zs)
-        self.buffer.add(planes, pis, zs)
+        self.buffer.add(planes, pis, zs, ts)
 
     def _record_eval(self, v, s_prev, s_base):
         from .evalproc import elo_diff
@@ -292,10 +302,11 @@ class Trainer:
     # ---------- learning ----------
     def train_step(self):
         B = self.s["batch_size"]
-        planes, pis, zs, vmask = self.buffer.sample(B)
+        planes, pis, zs, ts, vmask = self.buffer.sample(B)
         x = torch.from_numpy(planes).to(self.device).float()
         pi = torch.from_numpy(pis).to(self.device)
         z = torch.from_numpy(zs).to(self.device)
+        t = torch.from_numpy(ts).to(self.device)
         vm = torch.from_numpy(vmask).to(self.device)
         # Random left-right mirroring: the same position, just flipped — free extra data.
         m = torch.rand(B, device=self.device) < 0.5
@@ -306,7 +317,11 @@ class Trainer:
         logits, v = self.model(x)
         loss_p = -(pi * F.log_softmax(logits, 1)).sum(1).mean()
         # Value trained only on marked positions (vmask), policy on all of them.
-        loss_v = (vm * (v - z) ** 2).sum() / vm.sum().clamp(min=1.0)
+        # The network learns the mixed target t; the chart shows the error against the game result z,
+        # like the fresh-game loss, so both lines measure the same thing.
+        n_v = vm.sum().clamp(min=1.0)
+        loss_v = (vm * (v - t) ** 2).sum() / n_v
+        loss_v_z = (vm * (v.detach() - z) ** 2).sum() / n_v
         # Lower value weight: game results are easy to "memorise" (see the loss on fresh games).
         loss = loss_p + self.s.get("value_weight", 1.0) * loss_v
         self.opt.zero_grad(set_to_none=True)
@@ -317,7 +332,7 @@ class Trainer:
         self.st["credit"] -= 1.0
         a = self.loss_acc
         a[0] += loss_p.item()
-        a[1] += loss_v.item()
+        a[1] += loss_v_z.item()
         a[2] += 1
         if a[2] >= 50:
             lp, lv = a[0] / a[2], a[1] / a[2]

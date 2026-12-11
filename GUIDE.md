@@ -54,16 +54,24 @@ so every tree node remembers whose move it is, and the value sign is not flipped
 ### 4. Self-play (`pilka/selfplay.py`)
 5 processes, each playing 128 games at once. In every round one tree leaf is chosen from every game
 and all those positions go to the network in one batch (GPUs like big batches).
-Saved for learning: the position, the **MCTS visit distribution** (better than the raw network policy)
-and the **game result**. Dirichlet noise and sampled moves at the start of a game provide variety.
+Saved for learning: the position, the **MCTS visit distribution** (better than the raw network policy),
+the **MCTS evaluation** of the position (Q) and the **game result** (Z). Dirichlet noise and sampled moves at the start of a game provide variety.
 
 ### 5. Learning (`pilka/server.py`)
 The GPU server evaluates positions for all processes and, in between, trains the network on random
 positions from the buffer (the latest 600k), teaching:
 - the policy → to predict the result of the MCTS search,
-- the value → to predict the game result.
+- the value → to predict a mix of the game result Z and the search evaluation Q (see below).
 Every position is randomly mirrored left-right (free extra data).
 Better network → better MCTS → better games → an even better network. That is the whole AlphaZero loop.
+
+**The value target (Q+Z).** Z is the final result (+1 win, −1 loss for the player to move). It is true
+but very noisy for early positions: a game of ~120 steps can be decided by one mistake 90 steps later.
+Q is the MCTS evaluation of the position when the move was chosen (200 simulations ahead): it can be
+wrong, but it is far less random. The network learns `(1 − q_mix)·Z + q_mix·Q` (`q_mix` = 0.5).
+Z keeps the network anchored to real results; Q passes knowledge from positions the network already
+understands (near the end of a game) back to earlier ones. Games saved before Q was recorded use Z alone.
+The charts always measure the value loss against Z, so the history stays comparable.
 
 ### 6. Measuring strength (`pilka/evalproc.py`)
 Every hour of training a new version is saved (`data/versions/net_vNNNN.pt`) and plays an
@@ -120,6 +128,7 @@ Settings against overfitting (in `data/settings.json`, then Pause → Start):
 | `value_weight` | 0.5 | 0.25 | how strongly the network is trained to predict the game result |
 | `value_fraction` | 0.1 | 0.05 | fraction of a game's positions used to train the value (AlphaGo trick; the policy learns from all of them) |
 | `train_ratio` | 6 | 4 | how many times on average each position is used for learning |
+| `q_mix` | 0.5 | — | share of the MCTS evaluation Q in the value target (0 = game result only) |
 | `buffer_size` | 600000 | 800000 | how many of the latest positions we keep (about 1.3 KB of RAM per position) |
 
 Mind the game length: the buffer holds a fixed number of **positions**, not games. As the network plays
@@ -130,7 +139,9 @@ History of changes in this project: started with `value_fraction` 1.0 and a 200k
 overfitting after 20 min → `weight_decay` 0.05, `value_weight` 0.5, `train_ratio` 6 (no effect) →
 `value_fraction` 0.25 (improvement) → after 2 h 20 min games were 2× longer and overfitting returned →
 `value_fraction` 0.1 and `buffer_size` 400k (fresh-game value loss 1.30 → 1.13, still above 1.0) →
-after 3 h 20 min `buffer_size` 600k.
+after 3 h 20 min `buffer_size` 600k (gap 0.30, Elo jumped to 900) → after 9 h the fresh-game value loss
+plateaued at ~1.10: the value guessed the winner no better than a coin flip in most of the game and did
+worse than the simple distance-to-goal rule near the end → Q+Z value target, `q_mix` 0.5.
 
 Change one or two settings at a time and watch the charts for 15–20 minutes. The best network version
 can always be chosen in the Play and Analysis tabs.

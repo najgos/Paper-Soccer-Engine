@@ -54,11 +54,14 @@ def stats(data_dir):
 
 
 def count_games(data_dir):
+    """Number of saved games; also checks that every recorded step carries an MCTS evaluation q."""
     n = 0
     for path in glob.glob(os.path.join(data_dir, "games", "games_*.jsonl")):
         with open(path, encoding="utf-8") as f:
             for line in f:
-                json.loads(line)  # every line must be valid JSON
+                rec = json.loads(line)  # every line must be valid JSON
+                if not all(len(e) == 3 and -1.0 <= e[2] <= 1.0 for e in rec["pi"]):
+                    check(False, "every recorded step has q in -1..1")
                 n += 1
     return n
 

@@ -182,6 +182,8 @@ class TestMctsSigns(unittest.TestCase):
             run_search([tree], {"cur": heuristic_evaluator})
             best = tree.choose(0.0, rng)
             self.assertIn(best, winning_first, f"position after {s.steps} steps, chose {best}")
+            # The root Q (part of the value target) is from the mover's point of view: a won position -> high.
+            self.assertGreater(tree.root.q_value(), 0.5)
             found += 1
             if found >= 5:
                 break
@@ -201,7 +203,7 @@ class TestStorage(unittest.TestCase):
             ):
                 rng = random.Random(9)
                 s = State()
-                dirs, steps, pis, movers, planes = [], [], [], [], []
+                dirs, steps, pis, movers, planes, qs = [], [], [], [], [], []
                 while s.winner is None:
                     legal = s.legal_moves()
                     if len(legal) > 1:
@@ -212,20 +214,36 @@ class TestStorage(unittest.TestCase):
                         pis.append(pi)
                         movers.append(s.to_play)
                         planes.append(encode(s))
+                        qs.append(rng.uniform(-1, 1))
                     d = rng.choice(legal)
                     s.play(d)
                     dirs.append(d)
                 log = storage.GameLog()
-                log.append(3, dirs, s.winner, s.reason, steps, pis)
+                log.append(3, dirs, s.winner, s.reason, steps, pis, qs)
                 log.close()
                 recs = list(storage.iter_games_newest_first())
                 self.assertEqual(len(recs), 1)
                 self.assertEqual(recs[0]["v"], 3)
-                got_planes, got_pis, got_zs = storage.samples_from_record(recs[0])
+                got_planes, got_pis, got_zs, got_qs = storage.samples_from_record(recs[0])
+                old = dict(recs[0], pi=[e[:2] for e in recs[0]["pi"]])  # format without q
+                old_planes, _, old_zs, old_qs = storage.samples_from_record(old)
         np.testing.assert_array_equal(got_planes, np.stack(planes))
         np.testing.assert_allclose(got_pis, np.stack(pis), atol=2 / 255)
         expected_z = [1.0 if m == s.winner else -1.0 for m in movers]
         np.testing.assert_array_equal(got_zs, expected_z)
+        np.testing.assert_allclose(got_qs, qs, atol=1e-3)
+        # Old games (no q): the same positions and results, q unknown -> target = result.
+        np.testing.assert_array_equal(old_planes, got_planes)
+        np.testing.assert_array_equal(old_zs, expected_z)
+        self.assertTrue(np.isnan(old_qs).all())
+        np.testing.assert_array_equal(storage.value_targets(old_zs, old_qs, 0.5), expected_z)
+
+    def test_value_targets_mix(self):
+        from pilka.storage import value_targets
+
+        t = value_targets([1.0, -1.0, 1.0], [0.0, -0.5, np.nan], 0.5)
+        np.testing.assert_allclose(t, [0.5, -0.75, 1.0])
+        np.testing.assert_allclose(value_targets([1.0, -1.0], [0.2, 0.3], 0.0), [1.0, -1.0])
 
 
 class TestReplayBuffer(unittest.TestCase):
@@ -251,10 +269,18 @@ class TestReplayBuffer(unittest.TestCase):
         buf.add(*self._fake(250))
         self.assertEqual(buf.size, 100)
         self.assertEqual(sorted(buf.zs.tolist()), list(range(150, 250)))
-        p, pi, _z, vm = buf.sample(32)
+        p, pi, z, t, vm = buf.sample(32)
+        np.testing.assert_array_equal(z, t)  # without separate targets: target = result
         self.assertEqual(p.shape, (32, 11, H, W))
         self.assertEqual(pi.shape, (32, 8))
         self.assertTrue(np.all(vm == 1.0))
+
+    def test_targets_stored_next_to_results(self):
+        buf = self.ReplayBuffer(100, 1.0)
+        planes, pis, zs = self._fake(50)
+        buf.add(planes, pis, zs, zs + 1000)
+        _, _, z, t, _ = buf.sample(64)
+        np.testing.assert_array_equal(t, z + 1000)
 
 
 class TestModelFile(unittest.TestCase):
